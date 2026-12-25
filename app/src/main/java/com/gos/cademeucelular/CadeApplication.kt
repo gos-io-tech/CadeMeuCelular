@@ -1,0 +1,78 @@
+package com.gos.cademeucelular
+
+import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import com.gos.cademeucelular.service.RenewalReminderWorker
+import java.util.concurrent.TimeUnit
+
+/** Classe Application responsavel por criar canais de notificacao e agendar o lembrete diario de renovacao. */
+class CadeApplication : Application() {
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannels()
+        scheduleDailyRenewalCheck()
+    }
+
+    private fun createNotificationChannels() {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+
+        val trackingChannel = NotificationChannel(
+            CHANNEL_TRACKING,
+            "Rastreamento Modo Perdido",
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = "Notificacao persistente enquanto o celular envia sua localizacao a cada 30 segundos."
+        }
+
+        val alertChannel = NotificationChannel(
+            CHANNEL_ALERTS,
+            "Alertas de Seguranca e Alarme",
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = "Notificacoes criticas de alarme remoto, tela de celular perdido e alertas de seguranca."
+            enableVibration(true)
+            setSound(
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build(),
+            )
+        }
+
+        val billingChannel = NotificationChannel(
+            CHANNEL_BILLING,
+            "Assinatura e Renovacao",
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = "Lembretes diarios quando a anuidade do CadeMeuCelular estiver vencendo ou expirada."
+        }
+
+        manager.createNotificationChannel(trackingChannel)
+        manager.createNotificationChannel(alertChannel)
+        manager.createNotificationChannel(billingChannel)
+    }
+
+    private fun scheduleDailyRenewalCheck() {
+        val request = PeriodicWorkRequestBuilder<RenewalReminderWorker>(24, TimeUnit.HOURS).build()
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            RENEWAL_WORK_NAME,
+            ExistingPeriodicWorkPolicy.KEEP,
+            request,
+        )
+    }
+
+    companion object {
+        const val CHANNEL_TRACKING = "cmc_tracking"
+        const val CHANNEL_ALERTS = "cmc_alerts"
+        const val CHANNEL_BILLING = "cmc_billing"
+        const val RENEWAL_WORK_NAME = "cmc_daily_renewal_check"
+    }
+}

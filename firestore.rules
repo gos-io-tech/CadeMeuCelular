@@ -1,0 +1,397 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (CadeMeuCelular)
+// ===============================================================
+//
+// Collection: config
+// Document ID: app
+// Fields:
+//   - annualPriceBrl: number (required, 1..1000) - Preco da anuidade individual em BRL
+//   - familyPriceBrl: number (required, 1..2000) - Preco da anuidade familia em BRL
+//   - trialDays: int (required, 0..30) - Dias de teste gratis para novos cadastros
+//   - playProductIdAnnual: string (required, 3..80) - SKU Google Play anual
+//   - playProductIdFamily: string (required, 3..80) - SKU Google Play familia
+//   - minVersionCode: int (required, 1..99999) - Versao minima suportada
+//   - latestVersionName: string (required, 1..30) - Nome da versao mais recente
+//   - webPanelUrl: string (required, valid URL, <=200) - URL da pagina web PWA
+//   - supportWhatsApp: string (optional, <=40) - Contato de suporte
+//   - updatedAt: timestamp (required) - Ultima atualizacao administrativa
+//
+// Collection: users
+// Document ID: {uid} (Firebase Auth UID)
+// Fields:
+//   - uid: string (required, immutable, == {uid})
+//   - email: string (required, valid email, <=120)
+//   - displayName: string (required, 1..80)
+//   - trustedContactName: string (required, <=80)
+//   - trustedContactPhone: string (required, <=30)
+//   - subscriptionStatus: string (required, enum ['trial','active','expired'], client-immutable)
+//   - planType: string (required, enum ['trial','individual','family'], client-immutable)
+//   - trialEndsAt: timestamp (required, immutable, <= request.time + 8d on create)
+//   - paidUntil: timestamp or null (required, null on client create, client-immutable)
+//   - createdAt: timestamp (required, immutable)
+//   - updatedAt: timestamp (required)
+//
+// Subcollection: users/{uid}/devices
+// Document ID: {deviceId} (hashed stable device identifier, 8..80 chars)
+// Fields:
+//   - deviceId, uid (immutable), alias, manufacturer, model, androidVersion, sdkInt,
+//     appVersion, carrierName, simHash, imeiManual, invoiceNote, fcmToken,
+//     batteryLevel (-1..100), isCharging, isLostMode, isAlarmActive,
+//     lostMessage, lostCallbackPhone, lastLat (-90..90), lastLng (-180..180),
+//     lastAccuracy (0..100000), lastAddress, lastLocationAt (timestamp|null),
+//     lastSeenAt, deviceAdminEnabled, createdAt (immutable), updatedAt
+//
+// Subcollection: users/{uid}/devices/{deviceId}/locations
+// Document ID: auto-generated
+// Fields (immutable append-only):
+//   - uid, lat, lng, accuracy, speed, batteryLevel, source, recordedAt
+//
+// Subcollection: users/{uid}/devices/{deviceId}/commands
+// Document ID: auto-generated
+// Fields:
+//   - uid (immutable), type (immutable enum), payloadMessage (immutable <=300),
+//     payloadPhone (immutable <=30), status (PENDING -> ACK|DONE|FAILED),
+//     resultNote (<=200), createdAt (immutable), executedAt (timestamp|null)
+//
+// Subcollection: users/{uid}/devices/{deviceId}/alerts
+// Document ID: auto-generated
+// Fields (immutable append-only):
+//   - uid, type, title, detail, lat, lng, batteryLevel, createdAt
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.email == 'eder.godoi@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isStringBetween(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 120
+        && email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidUrl(url) {
+      return url is string
+        && url.size() <= 200
+        && (url.matches('^https://.*') || url.matches('^http://.*'));
+    }
+
+    function isTimestampOrNull(val) {
+      return val == null || val is timestamp;
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidAppConfig(data) {
+      return data.keys().hasOnly([
+          'annualPriceBrl', 'familyPriceBrl', 'trialDays',
+          'playProductIdAnnual', 'playProductIdFamily',
+          'minVersionCode', 'latestVersionName',
+          'webPanelUrl', 'supportWhatsApp', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasAll([
+          'annualPriceBrl', 'familyPriceBrl', 'trialDays',
+          'playProductIdAnnual', 'playProductIdFamily',
+          'minVersionCode', 'latestVersionName', 'webPanelUrl', 'updatedAt'
+        ])
+        && data.annualPriceBrl is number && data.annualPriceBrl >= 1 && data.annualPriceBrl <= 1000
+        && data.familyPriceBrl is number && data.familyPriceBrl >= 1 && data.familyPriceBrl <= 2000
+        && data.trialDays is int && data.trialDays >= 0 && data.trialDays <= 30
+        && isStringBetween(data.playProductIdAnnual, 3, 80)
+        && isStringBetween(data.playProductIdFamily, 3, 80)
+        && data.minVersionCode is int && data.minVersionCode >= 1 && data.minVersionCode <= 99999
+        && isStringBetween(data.latestVersionName, 1, 30)
+        && isValidUrl(data.webPanelUrl)
+        && (!('supportWhatsApp' in data) || isStringBetween(data.supportWhatsApp, 0, 40))
+        && (!('updatedBy' in data) || isStringBetween(data.updatedBy, 0, 120))
+        && data.updatedAt is timestamp;
+    }
+
+    function hasActiveLicense(userId) {
+      let u = get(/databases/$(database)/documents/users/$(userId)).data;
+      let paidOk = u.subscriptionStatus == 'active' && u.paidUntil is timestamp && u.paidUntil > request.time;
+      let trialOk = u.subscriptionStatus != 'expired' && u.trialEndsAt is timestamp && u.trialEndsAt > request.time;
+      return paidOk || trialOk;
+    }
+
+    function isValidUserFields(userId, data) {
+      return data.keys().hasOnly([
+          'uid', 'email', 'displayName',
+          'trustedContactName', 'trustedContactPhone',
+          'subscriptionStatus', 'planType',
+          'trialEndsAt', 'paidUntil',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'uid', 'email', 'displayName',
+          'trustedContactName', 'trustedContactPhone',
+          'subscriptionStatus', 'planType',
+          'trialEndsAt', 'paidUntil',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid == userId
+        && isValidEmail(data.email)
+        && isStringBetween(data.displayName, 1, 80)
+        && isStringBetween(data.trustedContactName, 0, 80)
+        && isStringBetween(data.trustedContactPhone, 0, 30)
+        && data.subscriptionStatus in ['trial', 'active', 'expired']
+        && data.planType in ['trial', 'annual', 'individual', 'family']
+        && data.trialEndsAt is timestamp
+        && isTimestampOrNull(data.paidUntil)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserCreate(userId, data) {
+      return isValidUserFields(userId, data)
+        && data.subscriptionStatus == 'trial'
+        && data.planType == 'trial'
+        && data.paidUntil == null
+        && data.trialEndsAt <= request.time + duration.value(8, 'd')
+        && data.createdAt <= request.time + duration.value(5, 'm');
+    }
+
+    function isValidUserOwnerUpdate(userId, data, prev) {
+      return isValidUserFields(userId, data)
+        && data.uid == prev.uid
+        && data.createdAt == prev.createdAt
+        && data.subscriptionStatus == prev.subscriptionStatus
+        && data.planType == prev.planType
+        && data.trialEndsAt == prev.trialEndsAt
+        && data.paidUntil == prev.paidUntil;
+    }
+
+    function isValidUserAdminUpdate(userId, data, prev) {
+      return isValidUserFields(userId, data)
+        && data.uid == prev.uid
+        && data.createdAt == prev.createdAt;
+    }
+
+    function isValidDevice(userId, devId, data) {
+      return data.keys().hasOnly([
+          'deviceId', 'uid', 'alias', 'manufacturer', 'model',
+          'androidVersion', 'sdkInt', 'appVersion', 'carrierName',
+          'simHash', 'imeiManual', 'invoiceNote', 'fcmToken',
+          'batteryLevel', 'isCharging', 'isLostMode', 'isAlarmActive',
+          'lostMessage', 'lostCallbackPhone',
+          'lastLat', 'lastLng', 'lastAccuracy', 'lastAddress',
+          'lastLocationAt', 'lastSeenAt', 'deviceAdminEnabled',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'deviceId', 'uid', 'alias', 'manufacturer', 'model',
+          'androidVersion', 'sdkInt', 'appVersion', 'carrierName',
+          'simHash', 'imeiManual', 'invoiceNote', 'fcmToken',
+          'batteryLevel', 'isCharging', 'isLostMode', 'isAlarmActive',
+          'lostMessage', 'lostCallbackPhone',
+          'lastLat', 'lastLng', 'lastAccuracy', 'lastAddress',
+          'lastLocationAt', 'lastSeenAt', 'deviceAdminEnabled',
+          'createdAt', 'updatedAt'
+        ])
+        && data.deviceId == devId && isStringBetween(data.deviceId, 4, 80)
+        && data.uid == userId
+        && isStringBetween(data.alias, 1, 60)
+        && isStringBetween(data.manufacturer, 0, 60)
+        && isStringBetween(data.model, 0, 80)
+        && isStringBetween(data.androidVersion, 0, 30)
+        && data.sdkInt is int && data.sdkInt >= 26 && data.sdkInt <= 99
+        && isStringBetween(data.appVersion, 0, 30)
+        && isStringBetween(data.carrierName, 0, 60)
+        && isStringBetween(data.simHash, 0, 80)
+        && isStringBetween(data.imeiManual, 0, 40)
+        && isStringBetween(data.invoiceNote, 0, 200)
+        && isStringBetween(data.fcmToken, 0, 300)
+        && data.batteryLevel is int && data.batteryLevel >= -1 && data.batteryLevel <= 100
+        && data.isCharging is bool
+        && data.isLostMode is bool
+        && data.isAlarmActive is bool
+        && isStringBetween(data.lostMessage, 0, 300)
+        && isStringBetween(data.lostCallbackPhone, 0, 30)
+        && data.lastLat is number && data.lastLat >= -90 && data.lastLat <= 90
+        && data.lastLng is number && data.lastLng >= -180 && data.lastLng <= 180
+        && data.lastAccuracy is number && data.lastAccuracy >= 0 && data.lastAccuracy <= 100000
+        && isStringBetween(data.lastAddress, 0, 200)
+        && isTimestampOrNull(data.lastLocationAt)
+        && data.lastSeenAt is timestamp
+        && data.deviceAdminEnabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLocation(userId, data) {
+      return data.keys().hasOnly([
+          'uid', 'lat', 'lng', 'accuracy', 'speed',
+          'batteryLevel', 'source', 'recordedAt'
+        ])
+        && data.keys().hasAll([
+          'uid', 'lat', 'lng', 'accuracy', 'speed',
+          'batteryLevel', 'source', 'recordedAt'
+        ])
+        && data.uid == userId
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && data.accuracy is number && data.accuracy >= 0 && data.accuracy <= 100000
+        && data.speed is number && data.speed >= 0 && data.speed <= 500
+        && data.batteryLevel is int && data.batteryLevel >= -1 && data.batteryLevel <= 100
+        && data.source in ['lost_mode', 'manual', 'low_battery', 'sim_change', 'startup']
+        && data.recordedAt is timestamp;
+    }
+
+    function isValidCommandFields(userId, data) {
+      return data.keys().hasOnly([
+          'uid', 'type', 'payloadMessage', 'payloadPhone',
+          'status', 'resultNote', 'createdAt', 'executedAt'
+        ])
+        && data.keys().hasAll([
+          'uid', 'type', 'payloadMessage', 'payloadPhone',
+          'status', 'resultNote', 'createdAt', 'executedAt'
+        ])
+        && data.uid == userId
+        && data.type in [
+          'RING_ALARM', 'STOP_ALARM', 'LOCATE_NOW',
+          'START_LOST_MODE', 'STOP_LOST_MODE',
+          'SHOW_MESSAGE', 'LOCK_NOW'
+        ]
+        && isStringBetween(data.payloadMessage, 0, 300)
+        && isStringBetween(data.payloadPhone, 0, 30)
+        && data.status in ['PENDING', 'ACK', 'DONE', 'FAILED']
+        && isStringBetween(data.resultNote, 0, 200)
+        && data.createdAt is timestamp
+        && isTimestampOrNull(data.executedAt);
+    }
+
+    function isValidCommandCreate(userId, data) {
+      return isValidCommandFields(userId, data)
+        && data.status == 'PENDING'
+        && data.executedAt == null;
+    }
+
+    function isValidCommandUpdate(userId, data, prev) {
+      let validTransition =
+        (prev.status == 'PENDING' && data.status in ['ACK', 'DONE', 'FAILED']) ||
+        (prev.status == 'ACK' && data.status in ['DONE', 'FAILED']);
+      return isValidCommandFields(userId, data)
+        && data.uid == prev.uid
+        && data.type == prev.type
+        && data.payloadMessage == prev.payloadMessage
+        && data.payloadPhone == prev.payloadPhone
+        && data.createdAt == prev.createdAt
+        && validTransition;
+    }
+
+    function isValidAlert(userId, data) {
+      return data.keys().hasOnly([
+          'uid', 'type', 'title', 'detail',
+          'lat', 'lng', 'batteryLevel', 'createdAt'
+        ])
+        && data.keys().hasAll([
+          'uid', 'type', 'title', 'detail',
+          'lat', 'lng', 'batteryLevel', 'createdAt'
+        ])
+        && data.uid == userId
+        && data.type in [
+          'LOW_BATTERY', 'SIM_CHANGED', 'ALARM_TRIGGERED',
+          'LOST_MODE_ON', 'LOST_MODE_OFF', 'LOCKED_REMOTE', 'FAILED_UNLOCK'
+        ]
+        && isStringBetween(data.title, 1, 100)
+        && isStringBetween(data.detail, 0, 300)
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && data.batteryLevel is int && data.batteryLevel >= -1 && data.batteryLevel <= 100
+        && data.createdAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /config/app {
+      // Documento unico publico de precos/versao (sem PII) para exibicao na tela de login
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidAppConfig(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create: if isOwner(uid) && isValidUserCreate(uid, request.resource.data);
+      allow update: if (isOwner(uid) && isValidUserOwnerUpdate(uid, request.resource.data, resource.data))
+        || (isAdmin() && isValidUserAdminUpdate(uid, request.resource.data, resource.data));
+      // Exclusao bloqueada para cliente comum a fim de impedir reset infinito do periodo de teste
+      allow delete: if isAdmin();
+
+      match /devices/{deviceId} {
+        allow read: if isOwner(uid) || isAdmin();
+        allow create: if isOwner(uid)
+          && exists(/databases/$(database)/documents/users/$(uid))
+          && isValidDevice(uid, deviceId, request.resource.data);
+        allow update: if isOwner(uid)
+          && isValidDevice(uid, deviceId, request.resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.uid == resource.data.uid;
+        allow delete: if isOwner(uid) || isAdmin();
+
+        match /locations/{locId} {
+          allow read: if isOwner(uid) || isAdmin();
+          allow create: if isOwner(uid)
+            && exists(/databases/$(database)/documents/users/$(uid)/devices/$(deviceId))
+            && isValidLocation(uid, request.resource.data);
+          allow update: if false;
+          allow delete: if isOwner(uid) || isAdmin();
+        }
+
+        match /commands/{cmdId} {
+          allow read: if isOwner(uid) || isAdmin();
+          allow create: if isOwner(uid)
+            && exists(/databases/$(database)/documents/users/$(uid)/devices/$(deviceId))
+            && isValidCommandCreate(uid, request.resource.data)
+            && (request.resource.data.type in ['STOP_ALARM', 'STOP_LOST_MODE'] || hasActiveLicense(uid));
+          allow update: if isOwner(uid)
+            && isValidCommandUpdate(uid, request.resource.data, resource.data);
+          allow delete: if isOwner(uid) || isAdmin();
+        }
+
+        match /alerts/{alertId} {
+          allow read: if isOwner(uid) || isAdmin();
+          allow create: if isOwner(uid)
+            && exists(/databases/$(database)/documents/users/$(uid)/devices/$(deviceId))
+            && isValidAlert(uid, request.resource.data);
+          allow update: if false;
+          allow delete: if isOwner(uid) || isAdmin();
+        }
+      }
+    }
+  }
+}

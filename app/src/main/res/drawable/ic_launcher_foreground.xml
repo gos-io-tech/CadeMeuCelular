@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Shield outline -->
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M54,24L32,33V52C32,66.5 41.4,79.6 54,84C66.6,79.6 76,66.5 76,52V33L54,24Z" />
+    <!-- Location pin inside shield -->
+    <path
+        android:fillColor="#0A1628"
+        android:pathData="M54,37C47.9,37 43,41.9 43,48C43,56.2 54,68 54,68C54,68 65,56.2 65,48C65,41.9 60.1,37 54,37ZM54,52C51.8,52 50,50.2 50,48C50,45.8 51.8,44 54,44C56.2,44 58,45.8 58,48C58,50.2 56.2,52 54,52Z" />
+</vector>

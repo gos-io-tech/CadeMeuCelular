@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0A0F1C" />
+  <title>GOS Hub Admin Unificado</title>
+  <style>
+    :root {
+      --bg: #0A0F1C;
+      --card: #111827;
+      --card2: #1E293B;
+      --border: #263348;
+      --emerald: #10B981;
+      --cyan: #22D3EE;
+      --red: #EF4444;
+      --amber: #F59E0B;
+      --text: #F8FAFC;
+      --muted: #94A3B8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg); color: var(--text); min-height: 100vh;
+    }
+    .hidden { display: none !important; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+      padding: 14px 20px; background: var(--card); border-bottom: 1px solid var(--border);
+      position: sticky; top: 0; z-index: 100;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 18px 16px 48px; }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+    .tab {
+      background: var(--card); color: var(--muted); border: 1px solid var(--border);
+      padding: 10px 16px; border-radius: 12px; font-weight: 700; font-size: 13px; cursor: pointer;
+    }
+    .tab.active { background: rgba(16,185,129,.18); color: var(--emerald); border-color: var(--emerald); }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 18px; padding: 18px; margin-bottom: 16px;
+    }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
+    .kpi small { color: var(--muted); font-size: 12px; display: block; }
+    .kpi strong { font-size: 24px; display: block; margin-top: 6px; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+    input, select {
+      width: 100%; background: var(--card2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 11px; padding: 11px 12px; font-size: 14px; outline: none;
+    }
+    input:focus { border-color: var(--emerald); }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 11px 16px; border-radius: 11px; border: 0; font-weight: 700; font-size: 13px; cursor: pointer;
+      text-decoration: none;
+    }
+    .btn-primary { background: var(--emerald); color: #042F2E; }
+    .btn-cyan { background: var(--cyan); color: #083344; }
+    .btn-danger { background: var(--red); color: #fff; }
+    .btn-ghost { background: var(--card2); color: var(--text); border: 1px solid var(--border); }
+    .btn-sm { padding: 7px 10px; font-size: 12px; border-radius: 9px; }
+    .pill {
+      display: inline-flex; padding: 4px 9px; border-radius: 999px; font-size: 11px; font-weight: 700;
+    }
+    .pill-ok { background: rgba(16,185,129,.18); color: var(--emerald); }
+    .pill-info { background: rgba(34,211,238,.16); color: var(--cyan); }
+    .pill-err { background: rgba(239,68,68,.18); color: #FCA5A5; }
+    .pill-warn { background: rgba(245,158,11,.18); color: var(--amber); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .5px; }
+    .table-wrap { overflow-x: auto; }
+    .proj-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+    .proj-card { background: var(--card2); border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
+    .toast {
+      position: fixed; bottom: 18px; right: 18px; background: #0F172A;
+      border: 1px solid var(--emerald); color: var(--text); padding: 12px 16px;
+      border-radius: 12px; font-size: 13px; font-weight: 600; z-index: 999;
+    }
+    .toast.err { border-color: var(--red); color: #FECACA; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <strong style="font-size:18px;">🎛️ GOS Hub Admin Unificado</strong>
+      <div style="font-size:12px;color:var(--muted);">Controle central de precos, licencas e apps (CadeMeuCelular, LovePay e Portfolio)</div>
+    </div>
+    <div id="topButtons" class="hidden" style="display:flex;gap:8px;">
+      <a href="/" class="btn btn-ghost btn-sm">Painel Cliente</a>
+      <button id="btnRefresh" class="btn btn-ghost btn-sm">Atualizar</button>
+      <button id="btnLogout" class="btn btn-danger btn-sm">Sair</button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- LOGIN ADMIN -->
+    <section id="loginCard" class="card" style="max-width:440px;margin:48px auto;">
+      <h2 style="margin:0 0 6px;">Acesso Administrativo</h2>
+      <p style="margin:0 0 16px;color:var(--muted);font-size:13px;">
+        Entre com sua conta Firebase <strong>eder.godoi@gmail.com</strong> (mesmo login do CadeMeuCelular) ou com a senha mestre configurada no Vercel.
+      </p>
+      <form id="adminLoginForm">
+        <div style="margin-bottom:12px;">
+          <label for="admEmail">E-mail Admin</label>
+          <input id="admEmail" type="email" value="eder.godoi@gmail.com" required />
+        </div>
+        <div style="margin-bottom:14px;">
+          <label for="admPass">Senha (Firebase ou Senha Mestre)</label>
+          <input id="admPass" type="password" required placeholder="Sua senha" />
+        </div>
+        <button class="btn btn-primary" style="width:100%;" type="submit">Entrar no Hub Unificado</button>
+      </form>
+    </section>
+
+    <!-- DASHBOARD -->
+    <section id="hubView" class="hidden">
+      <div class="tabs">
+        <button class="tab active" data-tab="overview">Visao Geral</button>
+        <button class="tab" data-tab="cmc">CadeMeuCelular (Precos & Licencas)</button>
+        <button class="tab" data-tab="lovepay">LovePay / NaArea</button>
+        <button class="tab" data-tab="projects">Todos os Projetos GOS</button>
+      </div>
+
+      <!-- TAB 1: VISAO GERAL -->
+      <div id="tab-overview">
+        <div class="kpi-grid">
+          <div class="kpi"><small>Usuarios CadeMeuCelular</small><strong id="kpiUsers">0</strong></div>
+          <div class="kpi"><small>Assinantes Anuais Ativos</small><strong id="kpiPaid" style="color:var(--emerald);">0</strong></div>
+          <div class="kpi"><small>Em Teste (7 dias)</small><strong id="kpiTrial" style="color:var(--cyan);">0</strong></div>
+          <div class="kpi"><small>Expirados (Bloqueados)</small><strong id="kpiExpired" style="color:#FCA5A5;">0</strong></div>
+          <div class="kpi"><small>Celulares Protegidos</small><strong id="kpiDevices">0</strong></div>
+          <div class="kpi"><small>Receita Anual Estimada</small><strong id="kpiRevenue" style="color:var(--amber);">R$ 0,00</strong></div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin:0 0 12px;">Status Rapido dos Ecossistemas</h3>
+          <div class="proj-grid" id="overviewProjects"></div>
+        </div>
+      </div>
+
+      <!-- TAB 2: CADEMEUCELULAR -->
+      <div id="tab-cmc" class="hidden">
+        <div class="card">
+          <h3 style="margin:0 0 6px;">💰 Precos Dinamicos & Configuracao Global (<code>config/app</code>)</h3>
+          <p style="margin:0 0 14px;color:var(--muted);font-size:13px;">
+            Qualquer alteracao aqui atualiza imediatamente os valores exibidos no app Android, nos lembretes diarios e no painel Web.
+          </p>
+          <form id="configForm">
+            <div class="form-grid">
+              <div>
+                <label for="cfgAnnual">Preco Anual Individual (R$)</label>
+                <input id="cfgAnnual" type="number" step="0.01" min="1" required />
+              </div>
+              <div>
+                <label for="cfgFamily">Preco Anual Familia (R$)</label>
+                <input id="cfgFamily" type="number" step="0.01" min="1" required />
+              </div>
+              <div>
+                <label for="cfgTrial">Dias de Teste Gratis</label>
+                <input id="cfgTrial" type="number" min="0" max="30" required />
+              </div>
+              <div>
+                <label for="cfgSkuAnnual">SKU Play Store (Individual)</label>
+                <input id="cfgSkuAnnual" type="text" required />
+              </div>
+              <div>
+                <label for="cfgSkuFamily">SKU Play Store (Familia)</label>
+                <input id="cfgSkuFamily" type="text" required />
+              </div>
+              <div>
+                <label for="cfgWebUrl">URL do Painel Web PWA</label>
+                <input id="cfgWebUrl" type="url" required />
+              </div>
+              <div>
+                <label for="cfgMinVer">Versao Minima (versionCode)</label>
+                <input id="cfgMinVer" type="number" min="1" required />
+              </div>
+              <div>
+                <label for="cfgLatestVer">Ultima Versao (versionName)</label>
+                <input id="cfgLatestVer" type="text" required />
+              </div>
+              <div>
+                <label for="cfgWhatsapp">WhatsApp Suporte (opcional)</label>
+                <input id="cfgWhatsapp" type="text" placeholder="5511999999999" />
+              </div>
+            </div>
+            <div style="margin-top:14px;">
+              <button class="btn btn-primary" type="submit">Salvar Precos e Configuracoes</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3 style="margin:0 0 10px;">👥 Assinantes e Licencas</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Usuario</th>
+                  <th>Status</th>
+                  <th>Plano</th>
+                  <th>Celulares</th>
+                  <th>Dias Restantes</th>
+                  <th>Acoes</th>
+                </tr>
+              </thead>
+              <tbody id="usersTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: LOVEPAY / NAAREA -->
+      <div id="tab-lovepay" class="hidden">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <div>
+              <h3 style="margin:0;">💘 LovePay / NaArea — Integracao Direta</h3>
+              <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">
+                Monitoramento em tempo real da API <code>lovepay-pix.vercel.app</code> e acesso direto ao painel administrativo de vendas Pix & Google Play.
+              </p>
+            </div>
+            <span id="lpStatusPill" class="pill pill-info">Verificando...</span>
+          </div>
+          <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
+            <a id="lpOpenAdmin" href="https://lovepay-pix.vercel.app/admin" target="_blank" rel="noopener" class="btn btn-primary">Abrir Painel Admin LovePay ↗</a>
+            <a id="lpOpenApi" href="https://lovepay-pix.vercel.app/api/helloworld" target="_blank" rel="noopener" class="btn btn-ghost">Testar API LovePay ↗</a>
+          </div>
+          <div id="lpDetail" style="margin-top:12px;color:var(--muted);font-size:13px;"></div>
+        </div>
+      </div>
+
+      <!-- TAB 4: TODOS OS PROJETOS GOS -->
+      <div id="tab-projects" class="hidden">
+        <div class="card">
+          <h3 style="margin:0 0 12px;">🚀 Portfolio GOS Mobile & Web</h3>
+          <div class="proj-grid" id="allProjectsGrid"></div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin:0 0 12px;">➕ Adicionar / Editar Projeto no Hub</h3>
+          <form id="projectForm">
+            <div class="form-grid">
+              <div><label>ID (slug sem espacos)</label><input id="pId" required placeholder="ex: meuapp" /></div>
+              <div><label>Nome do Projeto</label><input id="pName" required placeholder="ex: MeuApp Pro" /></div>
+              <div><label>Categoria</label><input id="pCat" placeholder="ex: Seguranca / SaaS" /></div>
+              <div><label>Status</label><input id="pStatus" value="Em Producao" /></div>
+              <div><label>Package Android</label><input id="pPkg" placeholder="com.gos.meuapp" /></div>
+              <div><label>Modelo de Receita</label><input id="pMon" placeholder="Assinatura Anual" /></div>
+              <div><label>URL Web</label><input id="pWeb" placeholder="https://..." /></div>
+              <div><label>URL Admin</label><input id="pAdmin" placeholder="https://.../admin" /></div>
+              <div><label>Projeto Firebase</label><input id="pFb" placeholder="meuapp-prod" /></div>
+            </div>
+            <div style="margin-top:14px;">
+              <button class="btn btn-cyan" type="submit">Salvar Projeto no Portfolio</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+
+    const fbApp = initializeApp({
+      projectId: "cademeucelular-gos",
+      appId: "1:609578798403:web:c3519dfb61d390b04433f6",
+      storageBucket: "cademeucelular-gos.firebasestorage.app",
+      apiKey: "AIzaSyBT2DYPekG8wAXdNhVomXwi7aFIWimko-o",
+      authDomain: "cademeucelular-gos.firebaseapp.com",
+      messagingSenderId: "609578798403",
+    });
+    const fbAuth = getAuth(fbApp);
+
+    const $ = (id) => document.getElementById(id);
+    const TOKEN_KEY = "gos_hub_token";
+    let hubToken = localStorage.getItem(TOKEN_KEY) || "";
+
+    function showToast(msg, isErr = false) {
+      const el = $("toast");
+      el.textContent = msg;
+      el.className = isErr ? "toast err" : "toast";
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.add("hidden"), 3500);
+    }
+
+    function esc(s) {
+      return String(s || "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    async function apiFetch(url, options = {}) {
+      const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+      if (hubToken) headers["X-Hub-Token"] = hubToken;
+      const res = await fetch(url, { ...options, headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      return data;
+    }
+
+    function switchTab(name) {
+      document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+      ["overview", "cmc", "lovepay", "projects"].forEach((t) => {
+        $(`tab-${t}`).classList.toggle("hidden", t !== name);
+      });
+    }
+
+    document.querySelectorAll(".tab").forEach((b) => {
+      b.addEventListener("click", () => switchTab(b.dataset.tab));
+    });
+
+    async function loadOverview() {
+      try {
+        const data = await apiFetch("/api/admin/overview");
+        $("loginCard").classList.add("hidden");
+        $("hubView").classList.remove("hidden");
+        $("topButtons").classList.remove("hidden");
+
+        const m = data.metrics || {};
+        $("kpiUsers").textContent = m.totalUsers ?? 0;
+        $("kpiPaid").textContent = m.activePaid ?? 0;
+        $("kpiTrial").textContent = m.activeTrial ?? 0;
+        $("kpiExpired").textContent = m.expiredCount ?? 0;
+        $("kpiDevices").textContent = m.totalDevices ?? 0;
+        $("kpiRevenue").textContent = (m.estimatedAnnualRevenueBrl || 0).toLocaleString("pt-BR", {
+          style: "currency", currency: "BRL",
+        });
+
+        const c = data.config || {};
+        $("cfgAnnual").value = c.annualPriceBrl ?? 49.9;
+        $("cfgFamily").value = c.familyPriceBrl ?? 89.9;
+        $("cfgTrial").value = c.trialDays ?? 7;
+        $("cfgSkuAnnual").value = c.playProductIdAnnual || "cmc_annual_4990";
+        $("cfgSkuFamily").value = c.playProductIdFamily || "cmc_family_8990";
+        $("cfgWebUrl").value = c.webPanelUrl || "https://cademeucelular.vercel.app";
+        $("cfgMinVer").value = c.minVersionCode ?? 1;
+        $("cfgLatestVer").value = c.latestVersionName || "1.0.0";
+        $("cfgWhatsapp").value = c.supportWhatsApp || "";
+
+        // Tabela de usuarios
+        const tbody = $("usersTableBody");
+        if (!data.users || data.users.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="6" style="color:var(--muted);">Nenhum usuario cadastrado ainda.</td></tr>`;
+        } else {
+          tbody.innerHTML = data.users.map((u) => {
+            const pill = u.accessState === "active" ? "pill-ok" : u.accessState === "trial" ? "pill-info" : "pill-err";
+            return `<tr>
+              <td><strong>${esc(u.displayName || "—")}</strong><br/><small style="color:var(--muted);">${esc(u.email)}</small></td>
+              <td><span class="pill ${pill}">${esc(u.accessState.toUpperCase())}</span></td>
+              <td>${esc(u.planType)}</td>
+              <td>${u.deviceCount}</td>
+              <td>${u.daysRemaining}d</td>
+              <td style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn btn-primary btn-sm" onclick="window.manageUser('${esc(u.uid)}','grant_year')">+1 Ano</button>
+                <button class="btn btn-danger btn-sm" onclick="window.manageUser('${esc(u.uid)}','expire_user')">Bloquear</button>
+              </td>
+            </tr>`;
+          }).join("");
+        }
+
+        // LovePay health
+        const lp = data.lovePay || {};
+        $("lpStatusPill").className = lp.online ? "pill pill-ok" : "pill pill-warn";
+        $("lpStatusPill").textContent = lp.online ? `Online (${lp.latencyMs}ms)` : "Offline / Sem resposta";
+        $("lpOpenAdmin").href = lp.adminUrl || "https://lovepay-pix.vercel.app/admin";
+        $("lpOpenApi").href = `${lp.baseUrl || "https://lovepay-pix.vercel.app"}/api/helloworld`;
+        $("lpDetail").textContent = lp.online
+          ? `API respondendo HTTP ${lp.statusCode} em ${lp.latencyMs}ms.`
+          : `Aviso: ${lp.error || "API nao respondeu no timeout de 4s"}.`;
+
+        // Projetos
+        const renderProjCards = (list) => list.map((p) => `
+          <div class="proj-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <strong>${esc(p.name)}</strong>
+              <span class="pill pill-info">${esc(p.status || "Ativo")}</span>
+            </div>
+            <div style="font-size:12px;color:var(--muted);margin:6px 0;">${esc(p.category)} • ${esc(p.monetization)}</div>
+            <div style="font-size:11px;color:var(--muted);">Pkg: <code>${esc(p.packageId || "—")}</code> • Firebase: <code>${esc(p.firebaseProject || "—")}</code></div>
+            <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
+              ${p.webUrl ? `<a class="btn btn-ghost btn-sm" href="${esc(p.webUrl)}" target="_blank" rel="noopener">Abrir App Web ↗</a>` : ""}
+              ${p.adminUrl ? `<a class="btn btn-cyan btn-sm" href="${esc(p.adminUrl)}" ${p.adminUrl.startsWith("http") ? 'target="_blank" rel="noopener"' : ""}>Admin ↗</a>` : ""}
+            </div>
+          </div>
+        `).join("");
+
+        $("overviewProjects").innerHTML = renderProjCards(data.projects || []);
+        $("allProjectsGrid").innerHTML = renderProjCards(data.projects || []);
+      } catch (err) {
+        if (String(err.message).includes("invalida") || String(err.message).includes("401")) {
+          hubToken = "";
+          localStorage.removeItem(TOKEN_KEY);
+          $("loginCard").classList.remove("hidden");
+          $("hubView").classList.add("hidden");
+          $("topButtons").classList.add("hidden");
+        } else {
+          showToast(err.message, true);
+        }
+      }
+    }
+
+    window.manageUser = async (uid, action) => {
+      try {
+        const res = await apiFetch("/api/admin/config", {
+          method: "POST",
+          body: JSON.stringify({ action, uid }),
+        });
+        showToast(res.message || "Atualizado!");
+        loadOverview();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    };
+
+    $("adminLoginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = $("admEmail").value.trim();
+      const password = $("admPass").value;
+      try {
+        // 1. Tenta autenticar via conta Firebase (mesmo login do CadeMeuCelular)
+        let res = null;
+        try {
+          const cred = await signInWithEmailAndPassword(fbAuth, email, password);
+          const idToken = await cred.user.getIdToken();
+          res = await apiFetch("/api/admin/auth", {
+            method: "POST",
+            body: JSON.stringify({ firebaseIdToken: idToken }),
+          });
+        } catch {
+          // 2. Fallback: senha mestre configurada em HUB_ADMIN_PASSWORD no Vercel
+          res = await apiFetch("/api/admin/auth", {
+            method: "POST",
+            body: JSON.stringify({ email, password }),
+          });
+        }
+        hubToken = res.token;
+        localStorage.setItem(TOKEN_KEY, hubToken);
+        showToast("Bem-vindo ao GOS Hub Admin!");
+        loadOverview();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    $("configForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await apiFetch("/api/admin/config", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "update_app_config",
+            annualPriceBrl: Number($("cfgAnnual").value),
+            familyPriceBrl: Number($("cfgFamily").value),
+            trialDays: Number($("cfgTrial").value),
+            playProductIdAnnual: $("cfgSkuAnnual").value.trim(),
+            playProductIdFamily: $("cfgSkuFamily").value.trim(),
+            webPanelUrl: $("cfgWebUrl").value.trim(),
+            minVersionCode: Number($("cfgMinVer").value),
+            latestVersionName: $("cfgLatestVer").value.trim(),
+            supportWhatsApp: $("cfgWhatsapp").value.trim(),
+          }),
+        });
+        showToast("Precos e configuracoes atualizados em tempo real!");
+        loadOverview();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    $("projectForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await apiFetch("/api/admin/config", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "save_project",
+            id: $("pId").value.trim(),
+            name: $("pName").value.trim(),
+            category: $("pCat").value.trim(),
+            status: $("pStatus").value.trim(),
+            packageId: $("pPkg").value.trim(),
+            monetization: $("pMon").value.trim(),
+            webUrl: $("pWeb").value.trim(),
+            adminUrl: $("pAdmin").value.trim(),
+            firebaseProject: $("pFb").value.trim(),
+          }),
+        });
+        showToast("Projeto salvo no portfolio GOS!");
+        $("projectForm").reset();
+        loadOverview();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    $("btnRefresh").addEventListener("click", loadOverview);
+    $("btnLogout").addEventListener("click", () => {
+      hubToken = "";
+      localStorage.removeItem(TOKEN_KEY);
+      $("loginCard").classList.remove("hidden");
+      $("hubView").classList.add("hidden");
+      $("topButtons").classList.add("hidden");
+    });
+
+    if (hubToken) {
+      loadOverview();
+    }
+  </script>
+</body>
+</html>

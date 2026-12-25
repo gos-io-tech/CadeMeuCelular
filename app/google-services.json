@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "609578798403",
+    "project_id": "cademeucelular-gos",
+    "storage_bucket": "cademeucelular-gos.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:609578798403:android:1b8988ffeb2682284433f6",
+        "android_client_info": {
+          "package_name": "com.gos.cademeucelular"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAn8d4AZ1aa_mc2XIq7MboqEcf7MjfbyMs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

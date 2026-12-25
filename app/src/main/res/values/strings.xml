@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">CadeMeuCelular</string>
+    <string name="device_admin_label">Proteção CadeMeuCelular</string>
+    <string name="device_admin_desc">Permite bloquear a tela remotamente e registrar alertas de tentativas incorretas de desbloqueio quando seu celular estiver perdido.</string>
+    <string name="notification_tracking_title">Modo Perdido Ativo — CadeMeuCelular</string>
+    <string name="notification_tracking_body">Enviando localização segura a cada 30 segundos enquanto houver movimento.</string>
+</resources>

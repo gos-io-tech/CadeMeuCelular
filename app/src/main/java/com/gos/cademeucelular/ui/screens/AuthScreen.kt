@@ -1,0 +1,296 @@
+package com.gos.cademeucelular.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.gos.cademeucelular.CadeUiState
+import com.gos.cademeucelular.ui.theme.BgCard
+import com.gos.cademeucelular.ui.theme.BgDeep
+import com.gos.cademeucelular.ui.theme.CyanAccent
+import com.gos.cademeucelular.ui.theme.EmeraldPrimary
+import com.gos.cademeucelular.ui.theme.TextPrimary
+import com.gos.cademeucelular.ui.theme.TextSecondary
+import java.util.Locale
+
+@Composable
+fun AuthScreen(
+    state: CadeUiState,
+    onSignIn: (email: String, password: String) -> Unit,
+    onSignUp: (email: String, password: String, name: String, trustedName: String, trustedPhone: String) -> Unit,
+    onResetPassword: (email: String) -> Unit,
+) {
+    var isCreateMode by remember { mutableStateOf(false) }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var displayName by remember { mutableStateOf("") }
+    var trustedName by remember { mutableStateOf("") }
+    var trustedPhone by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
+
+    val annualFormatted = String.format(Locale("pt", "BR"), "R$ %.2f/ano", state.appConfig.annualPriceBrl)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFF0E1B2E), BgDeep)))
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Spacer(Modifier.height(16.dp))
+
+            Surface(
+                shape = CircleShape,
+                color = EmeraldPrimary.copy(alpha = 0.16f),
+                modifier = Modifier.size(76.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Shield,
+                        contentDescription = null,
+                        tint = EmeraldPrimary,
+                        modifier = Modifier.size(40.dp),
+                    )
+                }
+            }
+
+            Text(
+                text = "CadeMeuCelular",
+                color = TextPrimary,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+
+            Text(
+                text = "Rastreio em tempo real, sirene maxima e bloqueio remoto de qualquer navegador.",
+                color = TextSecondary,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+            )
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = EmeraldPrimary.copy(alpha = 0.12f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.Default.Lock, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = "${state.appConfig.trialDays} dias gratis para testar • Depois apenas $annualFormatted",
+                        color = EmeraldPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = BgCard,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ModeChip(
+                            text = "Entrar",
+                            selected = !isCreateMode,
+                            onClick = { isCreateMode = false },
+                            modifier = Modifier.weight(1f),
+                        )
+                        ModeChip(
+                            text = "Criar Conta",
+                            selected = isCreateMode,
+                            onClick = { isCreateMode = true },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    if (isCreateMode) {
+                        OutlinedTextField(
+                            value = displayName,
+                            onValueChange = { displayName = it },
+                            label = { Text("Seu nome") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = { email = it },
+                        label = { Text("E-mail valido") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("Senha (min. 6 caracteres)") },
+                        singleLine = true,
+                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                Icon(
+                                    imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = "Alternar visibilidade da senha",
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    if (isCreateMode) {
+                        OutlinedTextField(
+                            value = trustedName,
+                            onValueChange = { trustedName = it },
+                            label = { Text("Contato Anjo (opcional)") },
+                            placeholder = { Text("Ex: Esposa, Mae, Irmao") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = trustedPhone,
+                            onValueChange = { trustedPhone = it },
+                            label = { Text("Telefone do Contato Anjo (opcional)") },
+                            placeholder = { Text("Ex: (11) 99999-9999") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            if (isCreateMode) {
+                                onSignUp(email, password, displayName, trustedName, trustedPhone)
+                            } else {
+                                onSignIn(email, password)
+                            }
+                        },
+                        enabled = !state.isBusy,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = EmeraldPrimary,
+                            contentColor = Color(0xFF042F2E),
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                    ) {
+                        if (state.isBusy) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        } else {
+                            Text(
+                                text = if (isCreateMode) "Ativar Protecao Gratis" else "Entrar e Proteger Aparelho",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                            )
+                        }
+                    }
+
+                    if (!isCreateMode) {
+                        TextButton(
+                            onClick = { onResetPassword(email) },
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
+                        ) {
+                            Text("Esqueci minha senha", color = CyanAccent)
+                        }
+                    }
+                }
+            }
+
+            state.snapshot?.let { snap ->
+                Text(
+                    text = "Aparelho detectado: ${snap.alias} • ${snap.androidVersion}",
+                    color = TextSecondary,
+                    fontSize = 12.sp,
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun ModeChip(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) EmeraldPrimary.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceVariant,
+        modifier = modifier.height(42.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = text,
+                color = if (selected) EmeraldPrimary else TextSecondary,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 14.sp,
+            )
+        }
+    }
+}

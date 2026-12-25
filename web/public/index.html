@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0A0F1C" />
+  <title>CadeMeuCelular — Painel de Emergencia</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --bg: #0A0F1C;
+      --card: #111827;
+      --card2: #1E293B;
+      --border: #263348;
+      --emerald: #10B981;
+      --cyan: #22D3EE;
+      --red: #EF4444;
+      --amber: #F59E0B;
+      --text: #F8FAFC;
+      --muted: #94A3B8;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .hidden { display: none !important; }
+    .container { max-width: 780px; margin: 0 auto; padding: 14px 14px 40px; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 14px; background: rgba(17,24,39,.92); backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 1000;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 17px; }
+    .shield {
+      width: 34px; height: 34px; border-radius: 10px;
+      background: rgba(16,185,129,.18); color: var(--emerald);
+      display: grid; place-items: center; font-size: 18px;
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 18px; padding: 16px; margin-bottom: 14px;
+    }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
+      border-radius: 999px; font-size: 12px; font-weight: 700;
+    }
+    .pill-ok { background: rgba(16,185,129,.16); color: var(--emerald); }
+    .pill-warn { background: rgba(245,158,11,.18); color: var(--amber); }
+    .pill-err { background: rgba(239,68,68,.18); color: #FCA5A5; }
+    .pill-info { background: rgba(34,211,238,.14); color: var(--cyan); }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+    input, textarea, select {
+      width: 100%; background: var(--card2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 12px; padding: 12px 13px;
+      font-size: 15px; outline: none; margin-bottom: 12px;
+    }
+    input:focus, textarea:focus, select:focus { border-color: var(--emerald); }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      width: 100%; padding: 13px 14px; border-radius: 13px; border: 0;
+      font-size: 14px; font-weight: 700; cursor: pointer; transition: opacity .15s, transform .08s;
+    }
+    .btn:active { transform: scale(.98); }
+    .btn:disabled { opacity: .45; cursor: not-allowed; }
+    .btn-primary { background: var(--emerald); color: #042F2E; }
+    .btn-danger { background: var(--red); color: #fff; }
+    .btn-warn { background: var(--amber); color: #1E1B08; }
+    .btn-cyan { background: var(--cyan); color: #083344; }
+    .btn-ghost { background: var(--card2); color: var(--text); border: 1px solid var(--border); }
+    .btn-sm { width: auto; padding: 8px 12px; font-size: 12px; border-radius: 10px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    @media (max-width: 420px) { .grid-2 { grid-template-columns: 1fr; } }
+    #map {
+      width: 100%; height: 290px; border-radius: 14px;
+      border: 1px solid var(--border); z-index: 1; background: #0D1526;
+    }
+    .meta-grid {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px;
+    }
+    .meta-box {
+      background: var(--card2); border-radius: 12px; padding: 10px;
+    }
+    .meta-box small { display: block; color: var(--muted); font-size: 11px; }
+    .meta-box strong { font-size: 13px; word-break: break-word; }
+    .list-item {
+      background: var(--card2); border-radius: 12px; padding: 11px 12px; margin-top: 8px;
+      display: flex; justify-content: space-between; gap: 10px; align-items: flex-start;
+    }
+    .list-item p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+    .toast {
+      position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+      background: #0F172A; border: 1px solid var(--emerald); color: var(--text);
+      padding: 12px 18px; border-radius: 14px; font-size: 13px; font-weight: 600;
+      z-index: 2000; max-width: 92vw; box-shadow: 0 12px 30px rgba(0,0,0,.5);
+    }
+    .toast.err { border-color: var(--red); color: #FECACA; }
+    .expired-banner {
+      background: rgba(239,68,68,.16); border: 1px solid var(--red);
+      border-radius: 16px; padding: 14px; margin-bottom: 14px;
+    }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,.72); z-index: 2500;
+      display: flex; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 18px;
+      padding: 18px; width: 100%; max-width: 460px;
+    }
+    @media print {
+      body { background: #fff; color: #000; }
+      .topbar, #authView, #commandsCard, #alertsCard, .no-print { display: none !important; }
+      .card { border: 1px solid #ccc; background: #fff; color: #000; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="shield">🛡️</div>
+      <div>
+        <div>CadeMeuCelular</div>
+        <div style="font-size:11px;color:var(--muted);font-weight:500;">Painel Mobile de Emergencia</div>
+      </div>
+    </div>
+    <div id="topActions" class="hidden" style="display:flex;gap:8px;align-items:center;">
+      <button id="btnLogout" class="btn btn-ghost btn-sm">Sair</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- LOGIN -->
+    <section id="authView" class="card" style="margin-top:20px;">
+      <h2 style="margin:0 0 6px;">Acesse de qualquer celular ou PC</h2>
+      <p style="margin:0 0 16px;color:var(--muted);font-size:14px;">
+        Perdeu seu telefone? Entre com o mesmo e-mail e senha cadastrados no app CadeMeuCelular para rastrear, tocar a sirene e bloquear a tela.
+      </p>
+      <form id="loginForm">
+        <label for="loginEmail">E-mail</label>
+        <input id="loginEmail" type="email" required placeholder="seu@email.com" autocomplete="email" />
+        <label for="loginPass">Senha</label>
+        <input id="loginPass" type="password" required placeholder="Sua senha" autocomplete="current-password" />
+        <button id="btnLogin" class="btn btn-primary" type="submit">Entrar no Painel de Rastreio</button>
+      </form>
+      <div style="text-align:center;margin-top:12px;">
+        <button id="btnForgot" type="button" class="btn btn-ghost btn-sm">Esqueci minha senha</button>
+      </div>
+    </section>
+
+    <!-- DASHBOARD -->
+    <section id="appView" class="hidden">
+      <div id="expiredBanner" class="expired-banner hidden">
+        <strong style="color:#FCA5A5;">🔒 Assinatura expirada — Comandos bloqueados</strong>
+        <p style="margin:6px 0 0;font-size:13px;color:#FECACA;">
+          Sua anuidade do CadeMeuCelular venceu. Renove pelo aplicativo Android (Google Play) para reativar rastreio e comandos remotos.
+        </p>
+      </div>
+
+      <!-- Seletor de aparelho -->
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <div>
+            <div style="font-size:12px;color:var(--muted);">Conta protegida</div>
+            <strong id="userEmailLabel">—</strong>
+          </div>
+          <span id="licenseBadge" class="pill pill-info">Carregando plano...</span>
+        </div>
+
+        <label for="deviceSelect">Smartphone selecionado</label>
+        <select id="deviceSelect"></select>
+
+        <div id="noDeviceBox" class="hidden" style="color:var(--muted);font-size:13px;">
+          Nenhum smartphone sincronizado ainda. Instale o app <strong>CadeMeuCelular</strong> no celular e faca login com esta mesma conta.
+        </div>
+
+        <div id="deviceMeta" class="hidden">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+            <span id="badgeLost" class="pill pill-ok">Protecao Normal</span>
+            <span id="badgeBattery" class="pill pill-info">Bateria --%</span>
+            <span id="badgeAdmin" class="pill pill-warn">Bloqueio Remoto</span>
+          </div>
+          <div class="meta-grid">
+            <div class="meta-box">
+              <small>Modelo</small>
+              <strong id="metaModel">—</strong>
+            </div>
+            <div class="meta-box">
+              <small>Operadora</small>
+              <strong id="metaCarrier">—</strong>
+            </div>
+            <div class="meta-box">
+              <small>Visto por ultimo</small>
+              <strong id="metaSeen">—</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- MAPA (Leaflet + OpenStreetMap 100% gratuito) -->
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
+          <div>
+            <strong>📍 Localizacao em Tempo Real</strong>
+            <div id="lastAddressLabel" style="font-size:12px;color:var(--cyan);margin-top:2px;">Aguardando coordenadas...</div>
+          </div>
+          <a id="openMapsLink" href="#" target="_blank" rel="noopener" class="btn btn-ghost btn-sm hidden">Abrir Rota</a>
+        </div>
+        <div id="map"></div>
+      </div>
+
+      <!-- COMANDOS REMOTOS (1 toque no celular emprestado) -->
+      <div id="commandsCard" class="card">
+        <strong style="display:block;margin-bottom:10px;">⚡ Comandos Remotos Instantaneos</strong>
+        <div class="grid-2">
+          <button class="btn btn-danger" data-cmd="RING_ALARM">🚨 Tocar Sirene Maxima</button>
+          <button class="btn btn-ghost" data-cmd="STOP_ALARM">🔇 Parar Sirene</button>
+          <button class="btn btn-cyan" data-cmd="LOCATE_NOW">🛰️ Localizar Agora</button>
+          <button class="btn btn-warn" id="btnToggleLost" data-cmd="START_LOST_MODE">📡 Ativar Modo Perdido (30s)</button>
+          <button class="btn btn-primary" id="btnOpenMessageModal">💬 Mensagem na Tela</button>
+          <button class="btn btn-ghost" data-cmd="LOCK_NOW">🔒 Bloquear Tela Agora</button>
+        </div>
+
+        <div style="margin-top:14px;">
+          <small style="color:var(--muted);font-weight:700;">Ultimos comandos enviados</small>
+          <div id="commandsList" style="font-size:12px;color:var(--muted);margin-top:4px;">Nenhum comando enviado ainda.</div>
+        </div>
+      </div>
+
+      <!-- KIT B.O. & CELULAR SEGURO (GOV.BR) -->
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <strong>📄 Kit B.O. & Celular Seguro (Gov.br)</strong>
+          <div class="no-print" style="display:flex;gap:6px;">
+            <button id="btnPrintBo" class="btn btn-primary btn-sm">Imprimir / PDF</button>
+            <a href="https://celularseguro.mj.gov.br/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">Celular Seguro</a>
+          </div>
+        </div>
+        <div class="meta-grid" style="grid-template-columns:repeat(2,1fr);">
+          <div class="meta-box">
+            <small>IMEI salvo no cofre</small>
+            <strong id="boImei">Nao informado</strong>
+          </div>
+          <div class="meta-box">
+            <small>Nota Fiscal / Serie</small>
+            <strong id="boInvoice">Nao informado</strong>
+          </div>
+          <div class="meta-box">
+            <small>Contato Anjo</small>
+            <strong id="boTrusted">—</strong>
+          </div>
+          <div class="meta-box">
+            <small>Ultima Coordenada</small>
+            <strong id="boCoords">—</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- ALERTAS DE SEGURANCA -->
+      <div id="alertsCard" class="card">
+        <strong>🛡️ Linha do Tempo de Seguranca</strong>
+        <div id="alertsList" style="margin-top:8px;font-size:12px;color:var(--muted);">Nenhum evento registrado.</div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL DE MENSAGEM NA TELA -->
+  <div id="messageModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3 style="margin:0 0 8px;">💬 Exibir Mensagem na Tela do Celular</h3>
+      <p style="margin:0 0 12px;color:var(--muted);font-size:13px;">
+        Aparece em tela cheia mesmo com o smartphone bloqueado, junto com um botao de ligacao para o dono.
+      </p>
+      <label for="msgText">Mensagem</label>
+      <textarea id="msgText" rows="3" maxlength="300" placeholder="Ex: Este celular foi perdido. Por favor, ligue para devolver — ha recompensa!"></textarea>
+      <label for="msgPhone">Telefone para devolucao</label>
+      <input id="msgPhone" type="tel" maxlength="30" placeholder="Ex: (11) 99999-9999" />
+      <div class="grid-2">
+        <button id="btnCancelMsg" class="btn btn-ghost" type="button">Cancelar</button>
+        <button id="btnSendMsg" class="btn btn-primary" type="button">Enviar para a Tela</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import {
+      getAuth,
+      signInWithEmailAndPassword,
+      sendPasswordResetEmail,
+      signOut,
+      onAuthStateChanged,
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import {
+      getFirestore,
+      doc,
+      collection,
+      addDoc,
+      query,
+      orderBy,
+      limit,
+      onSnapshot,
+      Timestamp,
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    const firebaseConfig = {
+      projectId: "cademeucelular-gos",
+      appId: "1:609578798403:web:c3519dfb61d390b04433f6",
+      storageBucket: "cademeucelular-gos.firebasestorage.app",
+      apiKey: "AIzaSyBT2DYPekG8wAXdNhVomXwi7aFIWimko-o",
+      authDomain: "cademeucelular-gos.firebaseapp.com",
+      messagingSenderId: "609578798403",
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+
+    const $ = (id) => document.getElementById(id);
+    let currentUser = null;
+    let userProfile = null;
+    let devices = [];
+    let selectedDeviceId = "";
+    let unsubProfile = null;
+    let unsubDevices = null;
+    let unsubLocations = null;
+    let unsubCommands = null;
+    let unsubAlerts = null;
+
+    let map = null;
+    let marker = null;
+    let accuracyCircle = null;
+    let trailPolyline = null;
+
+    function showToast(msg, isErr = false) {
+      const el = $("toast");
+      el.textContent = msg;
+      el.className = isErr ? "toast err" : "toast";
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.add("hidden"), 3800);
+    }
+
+    function fmtDate(ts) {
+      if (!ts) return "—";
+      const ms = typeof ts.toMillis === "function" ? ts.toMillis() : Number(ts);
+      if (!ms) return "—";
+      return new Date(ms).toLocaleString("pt-BR", {
+        day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
+      });
+    }
+
+    function evalLicense(profile) {
+      if (!profile) return { active: false, isTrial: false, days: 0 };
+      const now = Date.now();
+      const paidMs = profile.paidUntil?.toMillis ? profile.paidUntil.toMillis() : 0;
+      const trialMs = profile.trialEndsAt?.toMillis ? profile.trialEndsAt.toMillis() : 0;
+      const paidValid = profile.subscriptionStatus === "active" && paidMs > now;
+      const trialValid = !paidValid && trialMs > now && profile.subscriptionStatus !== "expired";
+      const expiry = paidValid ? paidMs : trialValid ? trialMs : 0;
+      const days = expiry > now ? Math.ceil((expiry - now) / 86400000) : 0;
+      return { active: paidValid || trialValid, isTrial: trialValid, isPaid: paidValid, days };
+    }
+
+    function ensureMap() {
+      if (map) return;
+      map = L.map("map", { zoomControl: true }).setView([-14.235, -51.925], 4);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "© OpenStreetMap",
+      }).addTo(map);
+    }
+
+    function updateMap(lat, lng, accuracy, trailPoints = []) {
+      ensureMap();
+      if (lat && lng) {
+        if (!marker) {
+          marker = L.marker([lat, lng]).addTo(map);
+        } else {
+          marker.setLatLng([lat, lng]);
+        }
+        if (accuracyCircle) map.removeLayer(accuracyCircle);
+        if (accuracy > 0) {
+          accuracyCircle = L.circle([lat, lng], {
+            radius: Math.min(accuracy, 1500),
+            color: "#10B981",
+            fillColor: "#10B981",
+            fillOpacity: 0.14,
+          }).addTo(map);
+        }
+        map.setView([lat, lng], 16);
+        const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+        $("openMapsLink").href = mapsUrl;
+        $("openMapsLink").classList.remove("hidden");
+      }
+      if (trailPolyline) map.removeLayer(trailPolyline);
+      if (trailPoints.length > 1) {
+        trailPolyline = L.polyline(trailPoints, { color: "#22D3EE", weight: 4, opacity: 0.85 }).addTo(map);
+      }
+    }
+
+    function detachDeviceListeners() {
+      if (unsubLocations) unsubLocations();
+      if (unsubCommands) unsubCommands();
+      if (unsubAlerts) unsubAlerts();
+      unsubLocations = unsubCommands = unsubAlerts = null;
+    }
+
+    function renderSelectedDevice() {
+      const dev = devices.find((d) => d.id === selectedDeviceId);
+      if (!dev) {
+        $("noDeviceBox").classList.remove("hidden");
+        $("deviceMeta").classList.add("hidden");
+        return;
+      }
+      $("noDeviceBox").classList.add("hidden");
+      $("deviceMeta").classList.remove("hidden");
+
+      $("metaModel").textContent = `${dev.manufacturer || ""} ${dev.model || ""}`.trim() || "Android";
+      $("metaCarrier").textContent = dev.carrierName || "—";
+      $("metaSeen").textContent = fmtDate(dev.lastSeenAt);
+
+      const lostBadge = $("badgeLost");
+      if (dev.isLostMode) {
+        lostBadge.className = "pill pill-err";
+        lostBadge.textContent = "🚨 MODO PERDIDO ATIVO (30s)";
+        $("btnToggleLost").textContent = "⏹️ Desativar Modo Perdido";
+        $("btnToggleLost").dataset.cmd = "STOP_LOST_MODE";
+      } else {
+        lostBadge.className = "pill pill-ok";
+        lostBadge.textContent = "🛡️ Protegido";
+        $("btnToggleLost").textContent = "📡 Ativar Modo Perdido (30s)";
+        $("btnToggleLost").dataset.cmd = "START_LOST_MODE";
+      }
+
+      $("badgeBattery").textContent = dev.batteryLevel >= 0
+        ? `🔋 ${dev.batteryLevel}%${dev.isCharging ? " ⚡" : ""}`
+        : "🔋 --%";
+      $("badgeAdmin").className = dev.deviceAdminEnabled ? "pill pill-ok" : "pill pill-warn";
+      $("badgeAdmin").textContent = dev.deviceAdminEnabled ? "🔒 Bloqueio OK" : "⚠️ Ative Device Admin no app";
+
+      $("lastAddressLabel").textContent = dev.lastAddress
+        ? `${dev.lastAddress} (${fmtDate(dev.lastLocationAt)})`
+        : dev.lastLat
+          ? `${dev.lastLat.toFixed(5)}, ${dev.lastLng.toFixed(5)} (${fmtDate(dev.lastLocationAt)})`
+          : "Nenhuma localizacao enviada ainda.";
+
+      $("boImei").textContent = dev.imeiManual || "Nao cadastrado no Cofre";
+      $("boInvoice").textContent = dev.invoiceNote || "Nao informado";
+      $("boTrusted").textContent = [userProfile?.trustedContactName, userProfile?.trustedContactPhone].filter(Boolean).join(" • ") || "Nao informado";
+      $("boCoords").textContent = dev.lastLat ? `${dev.lastLat.toFixed(5)}, ${dev.lastLng.toFixed(5)}` : "—";
+
+      if (dev.lastLat || dev.lastLng) {
+        updateMap(dev.lastLat, dev.lastLng, dev.lastAccuracy || 0);
+      }
+    }
+
+    function attachSelectedDeviceSubcollections(uid, deviceId) {
+      detachDeviceListeners();
+      if (!deviceId) return;
+
+      const locQ = query(
+        collection(db, "users", uid, "devices", deviceId, "locations"),
+        orderBy("recordedAt", "desc"),
+        limit(40),
+      );
+      unsubLocations = onSnapshot(locQ, (snap) => {
+        const pts = [];
+        let latest = null;
+        snap.forEach((d) => {
+          const v = d.data();
+          if (typeof v.lat === "number" && typeof v.lng === "number" && (v.lat !== 0 || v.lng !== 0)) {
+            if (!latest) latest = v;
+            pts.push([v.lat, v.lng]);
+          }
+        });
+        const dev = devices.find((d) => d.id === deviceId);
+        const lat = latest?.lat ?? dev?.lastLat ?? 0;
+        const lng = latest?.lng ?? dev?.lastLng ?? 0;
+        const acc = latest?.accuracy ?? dev?.lastAccuracy ?? 0;
+        if (lat || lng) updateMap(lat, lng, acc, pts.reverse());
+      });
+
+      const cmdQ = query(
+        collection(db, "users", uid, "devices", deviceId, "commands"),
+        orderBy("createdAt", "desc"),
+        limit(6),
+      );
+      unsubCommands = onSnapshot(cmdQ, (snap) => {
+        if (snap.empty) {
+          $("commandsList").textContent = "Nenhum comando enviado ainda.";
+          return;
+        }
+        $("commandsList").innerHTML = snap.docs.map((d) => {
+          const c = d.data();
+          const pill = c.status === "DONE" ? "pill-ok" : c.status === "FAILED" ? "pill-err" : "pill-warn";
+          return `<div class="list-item">
+            <div>
+              <strong>${escapeHtml(c.type)}</strong>
+              <p>${escapeHtml(c.resultNote || "Aguardando celular receber...")}</p>
+            </div>
+            <div style="text-align:right;">
+              <span class="pill ${pill}">${escapeHtml(c.status)}</span>
+              <p>${fmtDate(c.createdAt)}</p>
+            </div>
+          </div>`;
+        }).join("");
+      });
+
+      const alertQ = query(
+        collection(db, "users", uid, "devices", deviceId, "alerts"),
+        orderBy("createdAt", "desc"),
+        limit(8),
+      );
+      unsubAlerts = onSnapshot(alertQ, (snap) => {
+        if (snap.empty) {
+          $("alertsList").textContent = "Nenhum evento de seguranca registrado.";
+          return;
+        }
+        $("alertsList").innerHTML = snap.docs.map((d) => {
+          const a = d.data();
+          return `<div class="list-item">
+            <div>
+              <strong>${escapeHtml(a.title || a.type)}</strong>
+              <p>${escapeHtml(a.detail || "")}</p>
+            </div>
+            <div style="text-align:right;white-space:nowrap;">
+              <small style="color:var(--muted);">${fmtDate(a.createdAt)}</small>
+            </div>
+          </div>`;
+        }).join("");
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    async function sendCommand(type, payloadMessage = "", payloadPhone = "") {
+      if (!currentUser || !selectedDeviceId) {
+        showToast("Selecione um smartphone primeiro.", true);
+        return;
+      }
+      const lic = evalLicense(userProfile);
+      if (!lic.active && type !== "STOP_ALARM" && type !== "STOP_LOST_MODE") {
+        showToast("Assinatura expirada. Renove no app para enviar comandos.", true);
+        return;
+      }
+
+      try {
+        showToast(`Enviando comando ${type}...`);
+        const idToken = await currentUser.getIdToken();
+        const res = await fetch("/api/command", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ deviceId: selectedDeviceId, type, payloadMessage, payloadPhone }),
+        });
+
+        if (res.ok) {
+          const data = await res.json();
+          showToast(data.pushSent
+            ? `Comando ${type} disparado via Push High-Priority!`
+            : `Comando ${type} na fila (aguardando conexao do aparelho).`);
+          return;
+        }
+
+        // Fallback direto para Firestore caso a API serverless ainda esteja sem Service Account configurada
+        if (res.status === 500 || res.status === 404) {
+          await addDoc(collection(db, "users", currentUser.uid, "devices", selectedDeviceId, "commands"), {
+            uid: currentUser.uid,
+            type,
+            payloadMessage: payloadMessage.slice(0, 300),
+            payloadPhone: payloadPhone.slice(0, 30),
+            status: "PENDING",
+            resultNote: "",
+            createdAt: Timestamp.now(),
+            executedAt: null,
+          });
+          showToast(`Comando ${type} gravado em tempo real no Firestore!`);
+          return;
+        }
+
+        const errData = await res.json().catch(() => ({}));
+        showToast(errData.error || `Erro HTTP ${res.status}`, true);
+      } catch (err) {
+        showToast(err.message || "Falha ao enviar comando.", true);
+      }
+    }
+
+    // Eventos UI
+    $("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      $("btnLogin").disabled = true;
+      try {
+        await signInWithEmailAndPassword(auth, $("loginEmail").value.trim(), $("loginPass").value);
+      } catch (err) {
+        showToast("E-mail ou senha invalidos.", true);
+      } finally {
+        $("btnLogin").disabled = false;
+      }
+    });
+
+    $("btnForgot").addEventListener("click", async () => {
+      const email = $("loginEmail").value.trim();
+      if (!email) return showToast("Digite seu e-mail acima primeiro.", true);
+      try {
+        await sendPasswordResetEmail(auth, email);
+        showToast("Link de recuperacao enviado para seu e-mail.");
+      } catch {
+        showToast("Nao foi possivel enviar recuperacao para este e-mail.", true);
+      }
+    });
+
+    $("btnLogout").addEventListener("click", () => signOut(auth));
+
+    $("deviceSelect").addEventListener("change", (e) => {
+      selectedDeviceId = e.target.value;
+      renderSelectedDevice();
+      if (currentUser) attachSelectedDeviceSubcollections(currentUser.uid, selectedDeviceId);
+    });
+
+    document.querySelectorAll("[data-cmd]").forEach((btn) => {
+      btn.addEventListener("click", () => sendCommand(btn.dataset.cmd));
+    });
+
+    $("btnOpenMessageModal").addEventListener("click", () => {
+      $("msgPhone").value = userProfile?.trustedContactPhone || "";
+      $("messageModal").classList.remove("hidden");
+    });
+    $("btnCancelMsg").addEventListener("click", () => $("messageModal").classList.add("hidden"));
+    $("btnSendMsg").addEventListener("click", async () => {
+      const msg = $("msgText").value.trim();
+      const phone = $("msgPhone").value.trim();
+      if (!msg) return showToast("Escreva uma mensagem para exibir na tela.", true);
+      $("messageModal").classList.add("hidden");
+      await sendCommand("SHOW_MESSAGE", msg, phone);
+    });
+
+    $("btnPrintBo").addEventListener("click", () => window.print());
+
+    onAuthStateChanged(auth, (user) => {
+      if (unsubProfile) unsubProfile();
+      if (unsubDevices) unsubDevices();
+      detachDeviceListeners();
+
+      currentUser = user;
+      if (!user) {
+        $("authView").classList.remove("hidden");
+        $("appView").classList.add("hidden");
+        $("topActions").classList.add("hidden");
+        return;
+      }
+
+      $("authView").classList.add("hidden");
+      $("appView").classList.remove("hidden");
+      $("topActions").classList.remove("hidden");
+      $("userEmailLabel").textContent = user.email || user.uid;
+      setTimeout(() => ensureMap(), 100);
+
+      unsubProfile = onSnapshot(doc(db, "users", user.uid), (snap) => {
+        userProfile = snap.exists() ? snap.data() : null;
+        const lic = evalLicense(userProfile);
+        const badge = $("licenseBadge");
+        if (lic.isPaid) {
+          badge.className = "pill pill-ok";
+          badge.textContent = `Anual Ativo (${lic.days}d)`;
+        } else if (lic.isTrial) {
+          badge.className = "pill pill-info";
+          badge.textContent = `Teste Gratis (${lic.days}d)`;
+        } else {
+          badge.className = "pill pill-err";
+          badge.textContent = "Licenca Expirada";
+        }
+        $("expiredBanner").classList.toggle("hidden", lic.active);
+        renderSelectedDevice();
+      });
+
+      unsubDevices = onSnapshot(collection(db, "users", user.uid, "devices"), (snap) => {
+        devices = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const select = $("deviceSelect");
+        select.innerHTML = "";
+        devices.forEach((d) => {
+          const opt = document.createElement("option");
+          opt.value = d.id;
+          opt.textContent = `${d.alias || d.model || d.id} (${d.batteryLevel >= 0 ? d.batteryLevel + "%" : "--"})`;
+          select.appendChild(opt);
+        });
+        if (!devices.some((d) => d.id === selectedDeviceId)) {
+          selectedDeviceId = devices[0]?.id || "";
+          attachSelectedDeviceSubcollections(user.uid, selectedDeviceId);
+        }
+        select.value = selectedDeviceId;
+        renderSelectedDevice();
+      });
+    });
+  </script>
+</body>
+</html>

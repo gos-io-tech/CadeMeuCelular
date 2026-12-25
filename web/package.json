@@ -1,0 +1,15 @@
+{
+  "name": "cademeucelular-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Painel Web PWA Mobile-First do CadeMeuCelular + GOS Hub Admin Unificado",
+  "scripts": {
+    "test": "node --test test/web.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.4.0"
+  }
+}

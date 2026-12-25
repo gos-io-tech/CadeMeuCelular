@@ -1,0 +1,17 @@
+{
+  "name": "CadeMeuCelular — Rastreio & Protecao",
+  "short_name": "CadeMeuCelular",
+  "description": "Rastreie, toque sirene maxima, exiba mensagem e bloqueie seu celular Android de qualquer navegador.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0A0F1C",
+  "theme_color": "#0A0F1C",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%230A0F1C'/%3E%3Cpath d='M64 16L106 33V65C106 90 87 109 64 116C41 109 22 90 22 65V33L64 16Z' fill='%2310B981'/%3E%3Ccircle cx='64' cy='58' r='16' fill='%230A0F1C'/%3E%3Ccircle cx='64' cy='58' r='7' fill='%2322D3EE'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    }
+  ]
+}
