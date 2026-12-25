@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.WorkspacePremium
@@ -48,6 +49,7 @@ fun SubscriptionScreen(
     onSubscribeIndividual: () -> Unit,
     onSubscribeFamily: () -> Unit,
     onRestore: () -> Unit,
+    onOpenSupport: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     val cfg = state.appConfig
@@ -177,6 +179,18 @@ fun SubscriptionScreen(
                     Text("Sair", color = CrimsonAlert)
                 }
             }
+        }
+
+        OutlinedButton(
+            onClick = onOpenSupport,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
+        ) {
+            Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.size(8.dp))
+            Text("Central de Suporte & Ajuda GOS", color = TextPrimary, fontWeight = FontWeight.SemiBold)
         }
 
         Spacer(Modifier.height(12.dp))

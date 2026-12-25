@@ -393,6 +393,41 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun saveWhatsAppConfig(
+        enabled: Boolean,
+        primaryPhone: String,
+        secondaryPhone: String,
+        pin: String,
+    ) {
+        val uid = repository.currentUid ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
+            runCatching {
+                repository.updateWhatsAppSettings(
+                    uid = uid,
+                    enabled = enabled,
+                    rawPhones = listOf(primaryPhone, secondaryPhone),
+                    newPin = pin,
+                )
+            }.onSuccess {
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        statusMessage = if (enabled) {
+                            "Comandos por WhatsApp ativados com sucesso!"
+                        } else {
+                            "Configuracao de WhatsApp salva (desativado)."
+                        },
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(isBusy = false, errorMessage = err.message ?: "Erro ao salvar configuracao do WhatsApp.")
+                }
+            }
+        }
+    }
+
     fun toggleTestAlarm() {
         if (!_uiState.value.access.hasActiveProtection && !AlarmController.isRinging.value) {
             _uiState.update { it.copy(errorMessage = "Assinatura expirada. Renove para usar os recursos de protecao.") }

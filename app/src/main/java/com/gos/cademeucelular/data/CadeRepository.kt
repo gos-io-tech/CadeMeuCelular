@@ -55,6 +55,7 @@ class CadeRepository {
                 latestVersionName = doc.getString("latestVersionName").orEmpty().ifBlank { "1.0.0" },
                 webPanelUrl = doc.getString("webPanelUrl").orEmpty().ifBlank { "https://cademeucelular.vercel.app" },
                 supportWhatsApp = doc.getString("supportWhatsApp").orEmpty(),
+                botWhatsApp = doc.getString("botWhatsApp").orEmpty(),
             )
         }.getOrDefault(AppConfig())
     }
@@ -147,7 +148,7 @@ class CadeRepository {
         return docRef.get().await().toUserProfile()
     }
 
-    /** Atualiza dados editaveis pelo dono (nome e contato de confianca "Anjo"), preservando campos de assinatura. */
+    /** Atualiza dados editaveis pelo dono (nome e contato de confianca "Anjo"), preservando assinatura e WhatsApp. */
     suspend fun updateTrustedContact(
         uid: String,
         displayName: String,
@@ -157,12 +158,74 @@ class CadeRepository {
         val ref = db.collection("users").document(uid)
         val prev = ref.get().await()
         if (!prev.exists()) return
+        val existingPhones = prev.extractWhatsAppPhones()
+        val existingPinHash = prev.getString("whatsappPinHash").orEmpty()
+        val existingWaEnabled = (prev.getBoolean("whatsappEnabled") ?: false) &&
+            existingPhones.isNotEmpty() && existingPinHash.length == 64
         val fullDoc = mapOf(
             "uid" to (prev.getString("uid") ?: uid),
             "email" to (prev.getString("email") ?: currentEmail),
             "displayName" to displayName.trim().ifBlank { prev.getString("displayName") ?: "Usuario" }.take(80),
             "trustedContactName" to trustedName.trim().take(80),
             "trustedContactPhone" to trustedPhone.trim().take(30),
+            "whatsappEnabled" to existingWaEnabled,
+            "whatsappPhones" to existingPhones,
+            "whatsappPinHash" to existingPinHash,
+            "subscriptionStatus" to (prev.getString("subscriptionStatus") ?: "trial"),
+            "planType" to (prev.getString("planType") ?: "trial"),
+            "trialEndsAt" to (prev.getTimestamp("trialEndsAt") ?: Timestamp.now()),
+            "paidUntil" to prev.getTimestamp("paidUntil"),
+            "createdAt" to (prev.getTimestamp("createdAt") ?: Timestamp.now()),
+            "updatedAt" to Timestamp.now(),
+        )
+        ref.set(fullDoc).await()
+    }
+
+    /** Atualiza numeros autorizados e PIN (armazenado como hash SHA-256) para comandos via WhatsApp Cloud API. */
+    suspend fun updateWhatsAppSettings(
+        uid: String,
+        enabled: Boolean,
+        rawPhones: List<String>,
+        newPin: String,
+    ) {
+        val ref = db.collection("users").document(uid)
+        val prev = ref.get().await()
+        if (!prev.exists()) error("Perfil de usuario nao encontrado.")
+
+        val cleanPhones = rawPhones
+            .map { WhatsAppConfigHelper.normalizePhone(it) }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(3)
+
+        val trimmedPin = newPin.trim()
+        val pinHash = if (trimmedPin.isNotEmpty()) {
+            require(WhatsAppConfigHelper.isValidPin(trimmedPin)) {
+                "O PIN deve ter entre 4 e 8 digitos numericos."
+            }
+            WhatsAppConfigHelper.hashPin(uid, trimmedPin)
+        } else {
+            prev.getString("whatsappPinHash").orEmpty()
+        }
+
+        if (enabled) {
+            require(cleanPhones.isNotEmpty()) {
+                "Informe pelo menos um numero de WhatsApp valido com DDD."
+            }
+            require(pinHash.length == 64) {
+                "Defina um PIN numerico (4 a 8 digitos) para ativar os comandos por WhatsApp."
+            }
+        }
+
+        val fullDoc = mapOf(
+            "uid" to (prev.getString("uid") ?: uid),
+            "email" to (prev.getString("email") ?: currentEmail),
+            "displayName" to (prev.getString("displayName") ?: "Usuario").take(80),
+            "trustedContactName" to (prev.getString("trustedContactName") ?: "").take(80),
+            "trustedContactPhone" to (prev.getString("trustedContactPhone") ?: "").take(30),
+            "whatsappEnabled" to enabled,
+            "whatsappPhones" to cleanPhones,
+            "whatsappPinHash" to pinHash,
             "subscriptionStatus" to (prev.getString("subscriptionStatus") ?: "trial"),
             "planType" to (prev.getString("planType") ?: "trial"),
             "trialEndsAt" to (prev.getTimestamp("trialEndsAt") ?: Timestamp.now()),
@@ -468,12 +531,20 @@ class CadeRepository {
             }
     }
 
+    private fun DocumentSnapshot.extractWhatsAppPhones(): List<String> {
+        val rawList = get("whatsappPhones") as? List<*> ?: return emptyList()
+        return rawList.mapNotNull { (it as? String)?.trim()?.takeIf { s -> s.isNotEmpty() } }.take(3)
+    }
+
     private fun DocumentSnapshot.toUserProfile(): UserProfile = UserProfile(
         uid = getString("uid").orEmpty().ifBlank { id },
         email = getString("email").orEmpty(),
         displayName = getString("displayName").orEmpty(),
         trustedContactName = getString("trustedContactName").orEmpty(),
         trustedContactPhone = getString("trustedContactPhone").orEmpty(),
+        whatsappEnabled = getBoolean("whatsappEnabled") ?: false,
+        whatsappPhones = extractWhatsAppPhones(),
+        whatsappPinConfigured = getString("whatsappPinHash").orEmpty().length == 64,
         subscriptionStatus = getString("subscriptionStatus").orEmpty().ifBlank { "trial" },
         planType = getString("planType").orEmpty().ifBlank { "trial" },
         trialEndsAtMs = getTimestamp("trialEndsAt")?.toDate()?.time ?: 0L,

@@ -250,6 +250,12 @@ private fun CadeAppShell(
                 1 -> VaultScreen(
                     state = state,
                     onSaveVault = viewModel::saveVaultInfo,
+                    onSaveWhatsApp = viewModel::saveWhatsAppConfig,
+                    onOpenWhatsAppBot = { url ->
+                        runCatching {
+                            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        }
+                    },
                     onShareEmergencyKit = { text ->
                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
@@ -267,6 +273,20 @@ private fun CadeAppShell(
                     onSubscribeIndividual = { viewModel.launchSubscription(activity, isFamily = false) },
                     onSubscribeFamily = { viewModel.launchSubscription(activity, isFamily = true) },
                     onRestore = viewModel::restoreSubscriptions,
+                    onOpenSupport = {
+                        val base = state.appConfig.webPanelUrl.trim().trimEnd('/').ifBlank {
+                            "https://cademeucelular.vercel.app"
+                        }
+                        val supportUri = Uri.parse("$base/suporte").buildUpon()
+                            .appendQueryParameter("app", "cademeucelular")
+                            .appendQueryParameter("nome", state.profile?.displayName.orEmpty())
+                            .appendQueryParameter("contato", state.profile?.email.orEmpty())
+                            .appendQueryParameter("meta", state.device?.deviceId.orEmpty())
+                            .build()
+                        runCatching {
+                            activity.startActivity(Intent(Intent.ACTION_VIEW, supportUri))
+                        }
+                    },
                     onSignOut = viewModel::signOut,
                 )
             }

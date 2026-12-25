@@ -19,6 +19,8 @@
   ],
   "rewrites": [
     { "source": "/admin", "destination": "/admin.html" },
-    { "source": "/hub", "destination": "/admin.html" }
+    { "source": "/hub", "destination": "/admin.html" },
+    { "source": "/suporte", "destination": "/suporte.html" },
+    { "source": "/ajuda", "destination": "/suporte.html" }
   ]
 }

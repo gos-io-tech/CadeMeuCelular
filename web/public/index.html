@@ -259,6 +259,38 @@
         </div>
       </div>
 
+      <!-- COMANDOS VIA WHATSAPP -->
+      <div id="whatsappCard" class="card no-print">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <strong>💬 Comandos via WhatsApp</strong>
+          <span id="waStatusBadge" class="pill pill-warn">Desativado</span>
+        </div>
+        <p style="margin:0 0 12px;color:var(--muted);font-size:12px;line-height:1.45;">
+          Autorize seu WhatsApp (e de um contato de confianca) + um PIN numerico para enviar comandos como
+          <strong>localizar PIN</strong>, <strong>tocar PIN</strong>, <strong>bloquear PIN</strong> ou <strong>perdido PIN</strong> direto pelo WhatsApp.
+        </p>
+        <label style="display:flex;align-items:center;gap:8px;color:var(--text);font-size:13px;font-weight:600;margin-bottom:10px;cursor:pointer;">
+          <input id="waEnabled" type="checkbox" style="width:auto;margin:0;" />
+          Ativar comandos remotos pelo WhatsApp
+        </label>
+        <div class="grid-2">
+          <div>
+            <label for="waPhone1">WhatsApp Principal (DDD + numero)</label>
+            <input id="waPhone1" type="tel" maxlength="20" placeholder="Ex: 11999998888" />
+          </div>
+          <div>
+            <label for="waPhone2">WhatsApp Emergencia / Anjo (opcional)</label>
+            <input id="waPhone2" type="tel" maxlength="20" placeholder="Ex: 11988887777" />
+          </div>
+        </div>
+        <label for="waPin">PIN secreto (4 a 8 digitos)</label>
+        <input id="waPin" type="password" inputmode="numeric" maxlength="8" placeholder="Digite 4 a 8 numeros (deixe vazio para manter o atual)" />
+        <div class="grid-2">
+          <button id="btnSaveWa" class="btn btn-primary" type="button">Salvar WhatsApp</button>
+          <a id="btnOpenWaBot" href="#" target="_blank" rel="noopener" class="btn btn-ghost hidden">Abrir Bot no WhatsApp</a>
+        </div>
+      </div>
+
       <!-- ALERTAS DE SEGURANCA -->
       <div id="alertsCard" class="card">
         <strong>🛡️ Linha do Tempo de Seguranca</strong>
@@ -300,6 +332,8 @@
     import {
       getFirestore,
       doc,
+      getDoc,
+      setDoc,
       collection,
       addDoc,
       query,
@@ -654,6 +688,97 @@
 
     $("btnPrintBo").addEventListener("click", () => window.print());
 
+    function normalizeWaPhone(raw) {
+      let d = String(raw || "").replace(/\D+/g, "");
+      if (d.startsWith("00")) d = d.slice(2);
+      if (d.length === 10 || d.length === 11) d = "55" + d;
+      return (d.length >= 10 && d.length <= 15) ? d : "";
+    }
+
+    async function hashWaPin(uid, pin) {
+      const buf = new TextEncoder().encode(`${uid}:${pin}`);
+      const digest = await crypto.subtle.digest("SHA-256", buf);
+      return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    function renderWhatsAppCard(profile) {
+      if (!profile) return;
+      const enabled = Boolean(profile.whatsappEnabled);
+      const phones = Array.isArray(profile.whatsappPhones) ? profile.whatsappPhones : [];
+      const hasPin = typeof profile.whatsappPinHash === "string" && profile.whatsappPinHash.length === 64;
+      $("waEnabled").checked = enabled;
+      if (document.activeElement !== $("waPhone1")) $("waPhone1").value = phones[0] || "";
+      if (document.activeElement !== $("waPhone2")) $("waPhone2").value = phones[1] || "";
+      $("waPin").placeholder = hasPin
+        ? "PIN ja configurado (digite apenas para alterar)"
+        : "Defina um PIN de 4 a 8 digitos";
+      const badge = $("waStatusBadge");
+      badge.className = enabled ? "pill pill-ok" : "pill pill-warn";
+      badge.textContent = enabled ? "Ativo" : "Desativado";
+    }
+
+    $("btnSaveWa").addEventListener("click", async () => {
+      if (!currentUser || !userProfile) return;
+      const enabled = $("waEnabled").checked;
+      const p1 = normalizeWaPhone($("waPhone1").value);
+      const p2 = normalizeWaPhone($("waPhone2").value);
+      const phones = Array.from(new Set([p1, p2].filter(Boolean)));
+      const rawPin = $("waPin").value.trim();
+
+      if (rawPin && !/^\d{4,8}$/.test(rawPin)) {
+        return showToast("O PIN deve ter entre 4 e 8 digitos numericos.", true);
+      }
+
+      let pinHash = typeof userProfile.whatsappPinHash === "string" ? userProfile.whatsappPinHash : "";
+      if (rawPin) {
+        pinHash = await hashWaPin(currentUser.uid, rawPin);
+      }
+
+      if (enabled && phones.length === 0) {
+        return showToast("Informe pelo menos um numero de WhatsApp com DDD.", true);
+      }
+      if (enabled && pinHash.length !== 64) {
+        return showToast("Defina um PIN numerico (4 a 8 digitos) para ativar.", true);
+      }
+
+      $("btnSaveWa").disabled = true;
+      try {
+        await setDoc(doc(db, "users", currentUser.uid), {
+          uid: userProfile.uid || currentUser.uid,
+          email: userProfile.email || currentUser.email || "",
+          displayName: userProfile.displayName || "Usuario",
+          trustedContactName: userProfile.trustedContactName || "",
+          trustedContactPhone: userProfile.trustedContactPhone || "",
+          whatsappEnabled: enabled,
+          whatsappPhones: phones,
+          whatsappPinHash: pinHash,
+          subscriptionStatus: userProfile.subscriptionStatus || "trial",
+          planType: userProfile.planType || "trial",
+          trialEndsAt: userProfile.trialEndsAt || Timestamp.now(),
+          paidUntil: userProfile.paidUntil ?? null,
+          createdAt: userProfile.createdAt || Timestamp.now(),
+          updatedAt: Timestamp.now(),
+        });
+        $("waPin").value = "";
+        showToast("Configuracao de comandos via WhatsApp salva!");
+      } catch (err) {
+        showToast(err.message || "Falha ao salvar configuracao do WhatsApp.", true);
+      } finally {
+        $("btnSaveWa").disabled = false;
+      }
+    });
+
+    getDoc(doc(db, "config", "app")).then((snap) => {
+      if (!snap.exists()) return;
+      const cfg = snap.data() || {};
+      const botDigits = normalizeWaPhone(cfg.botWhatsApp || cfg.supportWhatsApp || "");
+      if (botDigits) {
+        const btn = $("btnOpenWaBot");
+        btn.href = `https://wa.me/${botDigits}?text=${encodeURIComponent("ajuda")}`;
+        btn.classList.remove("hidden");
+      }
+    }).catch(() => {});
+
     onAuthStateChanged(auth, (user) => {
       if (unsubProfile) unsubProfile();
       if (unsubDevices) unsubDevices();
@@ -688,6 +813,7 @@
           badge.textContent = "Licenca Expirada";
         }
         $("expiredBanner").classList.toggle("hidden", lic.active);
+        renderWhatsAppCard(userProfile);
         renderSelectedDevice();
       });
 

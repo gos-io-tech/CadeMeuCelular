@@ -16,6 +16,7 @@ rules_version = '2';
 //   - latestVersionName: string (required, 1..30) - Nome da versao mais recente
 //   - webPanelUrl: string (required, valid URL, <=200) - URL da pagina web PWA
 //   - supportWhatsApp: string (optional, <=40) - Contato de suporte
+//   - botWhatsApp: string (optional, <=40) - Numero oficial do Bot WhatsApp Cloud API
 //   - updatedAt: timestamp (required) - Ultima atualizacao administrativa
 //
 // Collection: users
@@ -26,6 +27,9 @@ rules_version = '2';
 //   - displayName: string (required, 1..80)
 //   - trustedContactName: string (required, <=80)
 //   - trustedContactPhone: string (required, <=30)
+//   - whatsappEnabled: bool (optional) - Ativa comandos remotos via WhatsApp Cloud API
+//   - whatsappPhones: list<string> (optional, <=3, cada item 10..15 digitos)
+//   - whatsappPinHash: string (optional, "" ou SHA-256 hex de 64 chars)
 //   - subscriptionStatus: string (required, enum ['trial','active','expired'], client-immutable)
 //   - planType: string (required, enum ['trial','individual','family'], client-immutable)
 //   - trialEndsAt: timestamp (required, immutable, <= request.time + 8d on create)
@@ -109,6 +113,26 @@ service cloud.firestore {
       return val == null || val is timestamp;
     }
 
+    function isValidWhatsAppPhone(val) {
+      return val is string
+        && val.size() >= 10
+        && val.size() <= 15
+        && val.matches('^[0-9]+$');
+    }
+
+    function isValidWhatsAppPhones(val) {
+      return val is list
+        && val.size() <= 3
+        && (val.size() < 1 || isValidWhatsAppPhone(val[0]))
+        && (val.size() < 2 || isValidWhatsAppPhone(val[1]))
+        && (val.size() < 3 || isValidWhatsAppPhone(val[2]));
+    }
+
+    function isValidWhatsAppPinHash(val) {
+      return val is string
+        && (val.size() == 0 || (val.size() == 64 && val.matches('^[0-9a-f]{64}$')));
+    }
+
     // ===============================================================
     // Domain Validators
     // ===============================================================
@@ -118,7 +142,7 @@ service cloud.firestore {
           'annualPriceBrl', 'familyPriceBrl', 'trialDays',
           'playProductIdAnnual', 'playProductIdFamily',
           'minVersionCode', 'latestVersionName',
-          'webPanelUrl', 'supportWhatsApp', 'updatedAt', 'updatedBy'
+          'webPanelUrl', 'supportWhatsApp', 'botWhatsApp', 'updatedAt', 'updatedBy'
         ])
         && data.keys().hasAll([
           'annualPriceBrl', 'familyPriceBrl', 'trialDays',
@@ -134,6 +158,7 @@ service cloud.firestore {
         && isStringBetween(data.latestVersionName, 1, 30)
         && isValidUrl(data.webPanelUrl)
         && (!('supportWhatsApp' in data) || isStringBetween(data.supportWhatsApp, 0, 40))
+        && (!('botWhatsApp' in data) || isStringBetween(data.botWhatsApp, 0, 40))
         && (!('updatedBy' in data) || isStringBetween(data.updatedBy, 0, 120))
         && data.updatedAt is timestamp;
     }
@@ -149,6 +174,7 @@ service cloud.firestore {
       return data.keys().hasOnly([
           'uid', 'email', 'displayName',
           'trustedContactName', 'trustedContactPhone',
+          'whatsappEnabled', 'whatsappPhones', 'whatsappPinHash',
           'subscriptionStatus', 'planType',
           'trialEndsAt', 'paidUntil',
           'createdAt', 'updatedAt'
@@ -165,6 +191,12 @@ service cloud.firestore {
         && isStringBetween(data.displayName, 1, 80)
         && isStringBetween(data.trustedContactName, 0, 80)
         && isStringBetween(data.trustedContactPhone, 0, 30)
+        && (!('whatsappEnabled' in data) || data.whatsappEnabled is bool)
+        && (!('whatsappPhones' in data) || isValidWhatsAppPhones(data.whatsappPhones))
+        && (!('whatsappPinHash' in data) || isValidWhatsAppPinHash(data.whatsappPinHash))
+        && (!('whatsappEnabled' in data && data.whatsappEnabled == true)
+            || ('whatsappPhones' in data && data.whatsappPhones.size() >= 1
+                && 'whatsappPinHash' in data && data.whatsappPinHash.size() == 64))
         && data.subscriptionStatus in ['trial', 'active', 'expired']
         && data.planType in ['trial', 'annual', 'individual', 'family']
         && data.trialEndsAt is timestamp

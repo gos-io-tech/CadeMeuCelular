@@ -45,6 +45,7 @@ module.exports = async function handler(req, res) {
         latestVersionName: String(body.latestVersionName || "1.0.0").trim().slice(0, 30),
         webPanelUrl: String(body.webPanelUrl || "https://cademeucelular.vercel.app").trim().replace(/\/+$/, ""),
         supportWhatsApp: String(body.supportWhatsApp || "").trim().slice(0, 30),
+        botWhatsApp: String(body.botWhatsApp || "").replace(/\D+/g, "").slice(0, 20),
         updatedAt: now,
         updatedBy: session.email,
       };

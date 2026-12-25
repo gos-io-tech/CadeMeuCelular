@@ -72,3 +72,220 @@ test("timingSafeEqualStr compares strings accurately", () => {
   assert.equal(timingSafeEqualStr("abc123", "abc124"), false);
   assert.equal(timingSafeEqualStr("abc", "abcd"), false);
 });
+
+const crypto = require("crypto");
+const {
+  normalizeWhatsAppPhone,
+  expandBrazilPhoneVariants,
+  isValidPinFormat,
+  hashWhatsAppPin,
+  verifyWhatsAppPin,
+  verifyMetaSignature,
+  parseWhatsAppCommand,
+} = require("../lib/whatsapp");
+const whatsappWebhook = require("../api/whatsapp-webhook");
+
+test("normalizeWhatsAppPhone normalizes Brazilian and international numbers", () => {
+  assert.equal(normalizeWhatsAppPhone("(11) 99999-8888"), "5511999998888");
+  assert.equal(normalizeWhatsAppPhone("+55 11 99999-8888"), "5511999998888");
+  assert.equal(normalizeWhatsAppPhone("11 3333-4444"), "551133334444");
+  assert.equal(normalizeWhatsAppPhone("123"), "");
+});
+
+test("expandBrazilPhoneVariants handles 12-digit and 13-digit BR mobile numbers", () => {
+  const from13 = expandBrazilPhoneVariants("5511999998888");
+  assert.deepEqual(from13.sort(), ["551199998888", "5511999998888"].sort());
+
+  const from12 = expandBrazilPhoneVariants("551199998888");
+  assert.deepEqual(from12.sort(), ["551199998888", "5511999998888"].sort());
+});
+
+test("hashWhatsAppPin and verifyWhatsAppPin use salted SHA-256 and reject bad PINs", () => {
+  assert.equal(isValidPinFormat("1234"), true);
+  assert.equal(isValidPinFormat("12345678"), true);
+  assert.equal(isValidPinFormat("123"), false);
+  assert.equal(isValidPinFormat("12ab"), false);
+
+  const hash = hashWhatsAppPin("uid_abc", "4829");
+  assert.equal(hash.length, 64);
+  assert.equal(verifyWhatsAppPin("uid_abc", "4829", hash), true);
+  assert.equal(verifyWhatsAppPin("uid_abc", "9999", hash), false);
+  assert.equal(verifyWhatsAppPin("uid_other", "4829", hash), false);
+});
+
+test("verifyMetaSignature validates X-Hub-Signature-256 HMAC", () => {
+  const secret = "meta-app-secret-xyz";
+  const body = Buffer.from('{"object":"whatsapp_business_account"}', "utf8");
+  const sig = "sha256=" + crypto.createHmac("sha256", secret).update(body).digest("hex");
+
+  assert.equal(verifyMetaSignature(body, sig, secret), true);
+  assert.equal(verifyMetaSignature(body, sig, "wrong-secret"), false);
+  assert.equal(verifyMetaSignature(body, "sha256=deadbeef", secret), false);
+});
+
+test("parseWhatsAppCommand parses PT-BR commands, aliases, device index and message payloads", () => {
+  assert.deepEqual(parseWhatsAppCommand("Ajuda"), { kind: "HELP" });
+  assert.deepEqual(parseWhatsAppCommand("olá"), { kind: "HELP" });
+
+  assert.deepEqual(parseWhatsAppCommand("localizar 4829"), {
+    kind: "REMOTE",
+    type: "LOCATE_NOW",
+    pin: "4829",
+    deviceIndex: 1,
+    payloadMessage: "",
+  });
+
+  assert.deepEqual(parseWhatsAppCommand("/tocar 4829 #2"), {
+    kind: "REMOTE",
+    type: "RING_ALARM",
+    pin: "4829",
+    deviceIndex: 2,
+    payloadMessage: "",
+  });
+
+  assert.deepEqual(parseWhatsAppCommand("mensagem 4829 Por favor ligue para devolver!"), {
+    kind: "REMOTE",
+    type: "SHOW_MESSAGE",
+    pin: "4829",
+    deviceIndex: 1,
+    payloadMessage: "Por favor ligue para devolver!",
+  });
+
+  assert.deepEqual(parseWhatsAppCommand("status #3 4829"), {
+    kind: "STATUS",
+    type: null,
+    pin: "4829",
+    deviceIndex: 3,
+    payloadMessage: "",
+  });
+
+  assert.equal(parseWhatsAppCommand("tocar").reason, "MISSING_OR_INVALID_PIN");
+  assert.equal(parseWhatsAppCommand("mensagem 4829").reason, "MISSING_MESSAGE");
+  assert.equal(parseWhatsAppCommand("batata 4829").reason, "UNKNOWN_COMMAND");
+});
+
+test("whatsappWebhook GET verifies Meta challenge token and rejects invalid tokens", async () => {
+  process.env.WHATSAPP_VERIFY_TOKEN = "verify-secret-123";
+
+  let statusCode = 0;
+  let endedBody = "";
+  const mockResOk = {
+    setHeader() {},
+    status(c) {
+      statusCode = c;
+      return this;
+    },
+    end(txt) {
+      endedBody = txt;
+    },
+    json(obj) {
+      endedBody = JSON.stringify(obj);
+    },
+  };
+
+  await whatsappWebhook(
+    {
+      method: "GET",
+      query: {
+        "hub.mode": "subscribe",
+        "hub.verify_token": "verify-secret-123",
+        "hub.challenge": "987654321",
+      },
+    },
+    mockResOk,
+  );
+  assert.equal(statusCode, 200);
+  assert.equal(endedBody, "987654321");
+
+  let errStatus = 0;
+  const mockResFail = {
+    setHeader() {},
+    status(c) {
+      errStatus = c;
+      return this;
+    },
+    json() {},
+  };
+  await whatsappWebhook(
+    {
+      method: "GET",
+      query: {
+        "hub.mode": "subscribe",
+        "hub.verify_token": "wrong-token",
+        "hub.challenge": "987654321",
+      },
+    },
+    mockResFail,
+  );
+  assert.equal(errStatus, 403);
+});
+
+const {
+  normalizeAppId,
+  generateProtocol,
+  generateAccessSecret,
+  hashAccessSecret,
+  verifyTicketAccess,
+  validateNewTicketInput,
+  sanitizeTicketForPublic,
+} = require("../lib/support");
+
+test("support normalizeAppId resolves aliases for all GOS projects", () => {
+  assert.equal(normalizeAppId("CaronaPay"), "caronapaga");
+  assert.equal(normalizeAppId("caronaspu"), "caronapaga");
+  assert.equal(normalizeAppId("CMC"), "cademeucelular");
+  assert.equal(normalizeAppId("NaArea"), "lovepay");
+  assert.equal(normalizeAppId("desconhecido"), "outro");
+});
+
+test("support ticket creation validation, protocol generation, and access verification", () => {
+  const proto = generateProtocol();
+  assert.match(proto, /^GOS-\d{6}$/);
+
+  const secret = generateAccessSecret();
+  const hash = hashAccessSecret(proto, secret);
+  assert.equal(hash.length, 64);
+
+  const badSpam = validateNewTicketInput({
+    requesterName: "Bot",
+    requesterContact: "bot@spam.com",
+    subject: "Spam",
+    message: "Spam message",
+    website: "https://spam.example",
+  });
+  assert.equal(badSpam.ok, false);
+
+  const valid = validateNewTicketInput({
+    app: "caronapay",
+    category: "pagamento",
+    requesterName: "Joao Silva",
+    requesterContact: "(35) 99999-8888",
+    requesterCity: "Passos - MG",
+    subject: "Taxa pendente",
+    message: "Paguei o Pix e quero confirmar a liberacao.",
+  });
+  assert.equal(valid.ok, true);
+  assert.equal(valid.data.appId, "caronapaga");
+  assert.equal(valid.data.contactLast4, "8888");
+
+  const doc = {
+    protocol: proto,
+    accessSecretHash: hash,
+    requesterContact: valid.data.requesterContact,
+    appId: valid.data.appId,
+    appName: valid.data.appName,
+    subject: valid.data.subject,
+    status: "OPEN",
+  };
+  assert.equal(verifyTicketAccess(doc, { secret }), true);
+  assert.equal(verifyTicketAccess(doc, { contact: "5535999998888" }), true);
+  assert.equal(verifyTicketAccess(doc, { contact: "35999998888" }), true);
+  assert.equal(verifyTicketAccess(doc, { contact: "11911112222" }), false);
+  assert.equal(verifyTicketAccess(doc, { secret: "wrong" }), false);
+
+  const pub = sanitizeTicketForPublic(doc);
+  assert.equal("accessSecretHash" in pub, false);
+  assert.equal("requesterContact" in pub, false);
+});
+
+

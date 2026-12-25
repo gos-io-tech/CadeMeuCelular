@@ -4,6 +4,7 @@ import com.gos.cademeucelular.data.DeviceInfoCollector
 import com.gos.cademeucelular.data.RemoteCommandType
 import com.gos.cademeucelular.data.SubscriptionAccessState
 import com.gos.cademeucelular.data.UserProfile
+import com.gos.cademeucelular.data.WhatsAppConfigHelper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -86,5 +87,25 @@ class CadeDomainTest {
         assertEquals(h1, h2)
         assertEquals(24, h1.length)
         assertTrue(h1.matches(Regex("^[0-9a-f]{24}$")))
+    }
+
+    @Test
+    fun whatsAppHelper_normalizesPhonesAndHashesPinConsistently() {
+        assertEquals("5511999998888", WhatsAppConfigHelper.normalizePhone("(11) 99999-8888"))
+        assertEquals("5511999998888", WhatsAppConfigHelper.normalizePhone("+55 11 99999-8888"))
+        assertEquals("", WhatsAppConfigHelper.normalizePhone("12345"))
+
+        assertTrue(WhatsAppConfigHelper.isValidPin("4829"))
+        assertTrue(WhatsAppConfigHelper.isValidPin("12345678"))
+        assertFalse(WhatsAppConfigHelper.isValidPin("123"))
+        assertFalse(WhatsAppConfigHelper.isValidPin("12a4"))
+
+        val h1 = WhatsAppConfigHelper.hashPin("uid_abc", "4829")
+        val h2 = WhatsAppConfigHelper.hashPin("uid_abc", "4829")
+        assertEquals(64, h1.length)
+        assertEquals(h1, h2)
+        assertTrue(h1.matches(Regex("^[0-9a-f]{64}$")))
+        assertEquals("https://wa.me/5511999998888?text=ajuda", WhatsAppConfigHelper.buildBotChatUrl("(11) 99999-8888"))
+        assertNull(WhatsAppConfigHelper.buildBotChatUrl(""))
     }
 }

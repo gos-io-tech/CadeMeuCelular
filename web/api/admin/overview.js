@@ -16,6 +16,7 @@ const DEFAULT_CONFIG = {
   latestVersionName: "1.0.0",
   webPanelUrl: "https://cademeucelular.vercel.app",
   supportWhatsApp: "",
+  botWhatsApp: "",
 };
 
 const DEFAULT_PROJECTS = [
@@ -75,14 +76,14 @@ const DEFAULT_PROJECTS = [
     firebaseProject: "premiacity-3bbfd",
   },
   {
-    id: "caronapay",
-    name: "CaronaPay",
+    id: "caronapaga",
+    name: "CaronaPaga / CaronaPay",
     category: "Mobilidade & Caronas",
-    status: "Em Portfolio",
-    packageId: "com.gos.caronapay",
-    monetization: "Comissao / Assinatura",
-    webUrl: "",
-    adminUrl: "",
+    status: "Em Producao",
+    packageId: "com.gos.caronaspu",
+    monetization: "Taxa de Servico por Carona",
+    webUrl: "/suporte?app=caronapaga",
+    adminUrl: "/admin",
     firebaseProject: "caronapay-71ef1",
   },
 ];
@@ -123,10 +124,11 @@ module.exports = async function handler(req, res) {
 
   try {
     const db = getDb();
-    const [configSnap, usersSnap, projectsSnap, lovePayHealth] = await Promise.all([
+    const [configSnap, usersSnap, projectsSnap, ticketsSnap, lovePayHealth] = await Promise.all([
       db.collection("config").doc("app").get(),
       db.collection("users").limit(200).get(),
       db.collection("hubProjects").get(),
+      db.collection("supportTickets").limit(200).get(),
       pingLovePay(),
     ]);
 
@@ -168,6 +170,18 @@ module.exports = async function handler(req, res) {
     const mergedProjectsMap = new Map(DEFAULT_PROJECTS.map((p) => [p.id, p]));
     customProjects.forEach((p) => mergedProjectsMap.set(p.id, { ...(mergedProjectsMap.get(p.id) || {}), ...p }));
 
+    let openTickets = 0;
+    let inProgressTickets = 0;
+    let resolvedTickets = 0;
+    let unreadTickets = 0;
+    ticketsSnap.docs.forEach((d) => {
+      const t = d.data() || {};
+      if (t.status === "RESOLVED") resolvedTickets += 1;
+      else if (t.status === "IN_PROGRESS") inProgressTickets += 1;
+      else openTickets += 1;
+      if (t.unreadByAdmin) unreadTickets += 1;
+    });
+
     const estimatedAnnualRevenueBrl = Number((activePaid * Number(config.annualPriceBrl || 49.9)).toFixed(2));
 
     return sendJson(res, 200, {
@@ -181,6 +195,15 @@ module.exports = async function handler(req, res) {
         expiredCount,
         totalDevices,
         estimatedAnnualRevenueBrl,
+        openSupportTickets: openTickets + inProgressTickets,
+        unreadSupportTickets: unreadTickets,
+      },
+      supportCounts: {
+        total: ticketsSnap.size,
+        open: openTickets,
+        inProgress: inProgressTickets,
+        resolved: resolvedTickets,
+        unread: unreadTickets,
       },
       users: users.sort((a, b) => (b.expiresAtMs || 0) - (a.expiresAtMs || 0)).slice(0, 100),
       lovePay: lovePayHealth,

@@ -13,6 +13,7 @@ data class AppConfig(
     val latestVersionName: String = "1.0.0",
     val webPanelUrl: String = "https://cademeucelular.vercel.app",
     val supportWhatsApp: String = "",
+    val botWhatsApp: String = "",
 )
 
 /** Perfil do usuario autenticado armazenado em `users/{uid}`. */
@@ -22,6 +23,9 @@ data class UserProfile(
     val displayName: String = "",
     val trustedContactName: String = "",
     val trustedContactPhone: String = "",
+    val whatsappEnabled: Boolean = false,
+    val whatsappPhones: List<String> = emptyList(),
+    val whatsappPinConfigured: Boolean = false,
     val subscriptionStatus: String = "trial",
     val planType: String = "trial",
     val trialEndsAtMs: Long = 0L,

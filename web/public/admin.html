@@ -74,6 +74,29 @@
     .table-wrap { overflow-x: auto; }
     .proj-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
     .proj-card { background: var(--card2); border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
+    .support-layout { display: grid; grid-template-columns: 340px 1fr; gap: 14px; align-items: start; }
+    @media (max-width: 820px) { .support-layout { grid-template-columns: 1fr; } }
+    .ticket-item {
+      background: var(--card2); border: 1px solid var(--border); border-radius: 13px;
+      padding: 12px; margin-bottom: 8px; cursor: pointer; transition: border-color .15s;
+    }
+    .ticket-item:hover, .ticket-item.selected { border-color: var(--emerald); }
+    .chat-thread {
+      display: flex; flex-direction: column; gap: 8px; max-height: 360px; overflow-y: auto;
+      padding: 8px 2px; margin: 10px 0;
+    }
+    .msg-bubble {
+      max-width: 88%; padding: 10px 12px; border-radius: 13px; font-size: 13px; line-height: 1.45;
+      white-space: pre-wrap; word-break: break-word;
+    }
+    .msg-user { align-self: flex-start; background: var(--card2); border: 1px solid var(--border); }
+    .msg-admin { align-self: flex-end; background: rgba(16,185,129,.18); border: 1px solid rgba(16,185,129,.35); }
+    textarea {
+      width: 100%; background: var(--card2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 11px; padding: 10px 12px; font-size: 14px; outline: none;
+      font-family: inherit;
+    }
+    textarea:focus { border-color: var(--emerald); }
     .toast {
       position: fixed; bottom: 18px; right: 18px; background: #0F172A;
       border: 1px solid var(--emerald); color: var(--text); padding: 12px 16px;
@@ -86,9 +109,10 @@
   <header class="topbar">
     <div>
       <strong style="font-size:18px;">🎛️ GOS Hub Admin Unificado</strong>
-      <div style="font-size:12px;color:var(--muted);">Controle central de precos, licencas e apps (CadeMeuCelular, LovePay e Portfolio)</div>
+      <div style="font-size:12px;color:var(--muted);">Controle central de precos, licencas, suporte e apps (CadeMeuCelular, CaronaPaga, LovePay e Portfolio)</div>
     </div>
-    <div id="topButtons" class="hidden" style="display:flex;gap:8px;">
+    <div id="topButtons" class="hidden" style="display:flex;gap:8px;flex-wrap:wrap;">
+      <a href="/suporte" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">Central Suporte ↗</a>
       <a href="/" class="btn btn-ghost btn-sm">Painel Cliente</a>
       <button id="btnRefresh" class="btn btn-ghost btn-sm">Atualizar</button>
       <button id="btnLogout" class="btn btn-danger btn-sm">Sair</button>
@@ -119,6 +143,7 @@
     <section id="hubView" class="hidden">
       <div class="tabs">
         <button class="tab active" data-tab="overview">Visao Geral</button>
+        <button class="tab" data-tab="support">🎧 Suporte <span id="tabSupportBadge" class="pill pill-warn hidden" style="margin-left:4px;">0</span></button>
         <button class="tab" data-tab="cmc">CadeMeuCelular (Precos & Licencas)</button>
         <button class="tab" data-tab="lovepay">LovePay / NaArea</button>
         <button class="tab" data-tab="projects">Todos os Projetos GOS</button>
@@ -132,6 +157,10 @@
           <div class="kpi"><small>Em Teste (7 dias)</small><strong id="kpiTrial" style="color:var(--cyan);">0</strong></div>
           <div class="kpi"><small>Expirados (Bloqueados)</small><strong id="kpiExpired" style="color:#FCA5A5;">0</strong></div>
           <div class="kpi"><small>Celulares Protegidos</small><strong id="kpiDevices">0</strong></div>
+          <div class="kpi" style="cursor:pointer;" onclick="window.openSupportTab()">
+            <small>Chamados Suporte Abertos</small>
+            <strong id="kpiSupportOpen" style="color:var(--amber);">0</strong>
+          </div>
           <div class="kpi"><small>Receita Anual Estimada</small><strong id="kpiRevenue" style="color:var(--amber);">R$ 0,00</strong></div>
         </div>
 
@@ -186,6 +215,10 @@
                 <label for="cfgWhatsapp">WhatsApp Suporte (opcional)</label>
                 <input id="cfgWhatsapp" type="text" placeholder="5511999999999" />
               </div>
+              <div>
+                <label for="cfgBotWhatsapp">WhatsApp Bot Oficial (Cloud API)</label>
+                <input id="cfgBotWhatsapp" type="text" placeholder="5511999998888" />
+              </div>
             </div>
             <div style="margin-top:14px;">
               <button class="btn btn-primary" type="submit">Salvar Precos e Configuracoes</button>
@@ -209,6 +242,86 @@
               </thead>
               <tbody id="usersTableBody"></tbody>
             </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2B: CENTRAL DE SUPORTE UNIFICADA -->
+      <div id="tab-support" class="hidden">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+            <div>
+              <h3 style="margin:0;">🎧 Central de Suporte Unificada (Todos os Apps GOS)</h3>
+              <p style="margin:4px 0 0;color:var(--muted);font-size:12px;">
+                Receba e responda chamados do CaronaPaga, CadeMeuCelular, LovePay, VendaPay, PremiaCity e proximos apps em um unico lugar.
+              </p>
+            </div>
+            <button id="btnCopySupportLink" class="btn btn-ghost btn-sm" type="button">Copiar link /suporte</button>
+          </div>
+
+          <div class="form-grid" style="margin-bottom:12px;">
+            <div>
+              <label for="supFilterApp">Filtrar por App</label>
+              <select id="supFilterApp">
+                <option value="all">Todos os Apps</option>
+                <option value="caronapaga">CaronaPaga</option>
+                <option value="cademeucelular">CadeMeuCelular</option>
+                <option value="lovepay">LovePay / NaArea</option>
+                <option value="vendapay">VendaPay</option>
+                <option value="premiacity">PremiaCity</option>
+                <option value="sextamobile">SextaMobile</option>
+                <option value="outro">Outro App GOS</option>
+              </select>
+            </div>
+            <div>
+              <label for="supFilterStatus">Filtrar por Status</label>
+              <select id="supFilterStatus">
+                <option value="ALL">Todos</option>
+                <option value="OPEN">Abertos</option>
+                <option value="IN_PROGRESS">Em andamento</option>
+                <option value="RESOLVED">Resolvidos</option>
+              </select>
+            </div>
+            <div style="display:flex;align-items:flex-end;">
+              <button id="btnReloadSupport" class="btn btn-cyan" style="width:100%;" type="button">Atualizar Chamados</button>
+            </div>
+          </div>
+
+          <div class="support-layout">
+            <div id="supportTicketsList" style="max-height:540px;overflow-y:auto;padding-right:4px;">
+              <div style="color:var(--muted);font-size:13px;">Carregando chamados...</div>
+            </div>
+
+            <div id="supportDetailPane" class="card" style="margin:0;background:#0D1526;">
+              <div id="supportEmptyDetail" style="color:var(--muted);font-size:13px;padding:24px 8px;text-align:center;">
+                Selecione um chamado a esquerda para visualizar a conversa e responder.
+              </div>
+              <div id="supportActiveDetail" class="hidden">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <div>
+                    <code id="sdProtocol" style="color:var(--cyan);font-weight:800;font-size:14px;">GOS-000000</code>
+                    <span id="sdAppPill" class="pill pill-info" style="margin-left:6px;">App</span>
+                  </div>
+                  <span id="sdStatusPill" class="pill pill-warn">Aberto</span>
+                </div>
+                <h4 id="sdSubject" style="margin:8px 0 4px;">—</h4>
+                <div id="sdRequesterInfo" style="font-size:12px;color:var(--muted);line-height:1.5;">—</div>
+
+                <div id="sdChatThread" class="chat-thread"></div>
+
+                <form id="adminSupportReplyForm">
+                  <label for="sdReplyText">Responder ao usuario</label>
+                  <textarea id="sdReplyText" rows="3" maxlength="1500" placeholder="Digite sua resposta oficial do Suporte GOS..." required></textarea>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+                    <button class="btn btn-primary btn-sm" type="submit">Enviar Resposta</button>
+                    <button id="btnReplyAndResolve" class="btn btn-cyan btn-sm" type="button">Responder e Resolver</button>
+                    <button id="btnStatusOpen" class="btn btn-ghost btn-sm" type="button">Reabrir</button>
+                    <button id="btnStatusResolved" class="btn btn-ghost btn-sm" type="button">Marcar Resolvido</button>
+                    <button id="btnDeleteTicket" class="btn btn-danger btn-sm" type="button">Excluir</button>
+                  </div>
+                </form>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -310,10 +423,13 @@
 
     function switchTab(name) {
       document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
-      ["overview", "cmc", "lovepay", "projects"].forEach((t) => {
+      ["overview", "support", "cmc", "lovepay", "projects"].forEach((t) => {
         $(`tab-${t}`).classList.toggle("hidden", t !== name);
       });
+      if (name === "support") loadSupportTickets();
     }
+
+    window.openSupportTab = () => switchTab("support");
 
     document.querySelectorAll(".tab").forEach((b) => {
       b.addEventListener("click", () => switchTab(b.dataset.tab));
@@ -332,9 +448,19 @@
         $("kpiTrial").textContent = m.activeTrial ?? 0;
         $("kpiExpired").textContent = m.expiredCount ?? 0;
         $("kpiDevices").textContent = m.totalDevices ?? 0;
+        $("kpiSupportOpen").textContent = m.openSupportTickets ?? 0;
         $("kpiRevenue").textContent = (m.estimatedAnnualRevenueBrl || 0).toLocaleString("pt-BR", {
           style: "currency", currency: "BRL",
         });
+
+        const supBadge = $("tabSupportBadge");
+        const openSup = Number(m.openSupportTickets || 0);
+        if (openSup > 0) {
+          supBadge.textContent = String(openSup);
+          supBadge.classList.remove("hidden");
+        } else {
+          supBadge.classList.add("hidden");
+        }
 
         const c = data.config || {};
         $("cfgAnnual").value = c.annualPriceBrl ?? 49.9;
@@ -346,6 +472,7 @@
         $("cfgMinVer").value = c.minVersionCode ?? 1;
         $("cfgLatestVer").value = c.latestVersionName || "1.0.0";
         $("cfgWhatsapp").value = c.supportWhatsApp || "";
+        $("cfgBotWhatsapp").value = c.botWhatsApp || "";
 
         // Tabela de usuarios
         const tbody = $("usersTableBody");
@@ -468,6 +595,7 @@
             minVersionCode: Number($("cfgMinVer").value),
             latestVersionName: $("cfgLatestVer").value.trim(),
             supportWhatsApp: $("cfgWhatsapp").value.trim(),
+            botWhatsApp: $("cfgBotWhatsapp").value.trim(),
           }),
         });
         showToast("Precos e configuracoes atualizados em tempo real!");
@@ -503,7 +631,207 @@
       }
     });
 
-    $("btnRefresh").addEventListener("click", loadOverview);
+    // ===============================================================
+    // Central de Suporte Unificada (Chamados)
+    // ===============================================================
+    let supportTicketsCache = [];
+    let selectedTicketProtocol = "";
+
+    function fmtSupDate(ms) {
+      if (!ms) return "—";
+      return new Date(ms).toLocaleString("pt-BR", {
+        day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
+      });
+    }
+
+    function supStatusMeta(st) {
+      if (st === "RESOLVED") return { label: "Resolvido", cls: "pill-ok" };
+      if (st === "IN_PROGRESS") return { label: "Em andamento", cls: "pill-info" };
+      return { label: "Aberto", cls: "pill-warn" };
+    }
+
+    async function loadSupportTickets() {
+      try {
+        const app = $("supFilterApp").value;
+        const status = $("supFilterStatus").value;
+        const qs = new URLSearchParams({ app, status });
+        const data = await apiFetch(`/api/admin/support?${qs.toString()}`);
+        supportTicketsCache = data.tickets || [];
+
+        const openTotal = Number(data.counts?.open || 0) + Number(data.counts?.inProgress || 0);
+        $("kpiSupportOpen").textContent = openTotal;
+        const badge = $("tabSupportBadge");
+        if (openTotal > 0) {
+          badge.textContent = String(openTotal);
+          badge.classList.remove("hidden");
+        } else {
+          badge.classList.add("hidden");
+        }
+
+        renderSupportList();
+        if (selectedTicketProtocol) {
+          const found = supportTicketsCache.find((t) => t.protocol === selectedTicketProtocol);
+          if (found) renderSupportDetail(found);
+          else {
+            selectedTicketProtocol = "";
+            $("supportEmptyDetail").classList.remove("hidden");
+            $("supportActiveDetail").classList.add("hidden");
+          }
+        }
+      } catch (err) {
+        showToast(err.message || "Falha ao carregar chamados.", true);
+      }
+    }
+
+    function renderSupportList() {
+      const box = $("supportTicketsList");
+      if (!supportTicketsCache.length) {
+        box.innerHTML = `<div style="color:var(--muted);font-size:13px;padding:12px;">Nenhum chamado encontrado para este filtro.</div>`;
+        return;
+      }
+      box.innerHTML = supportTicketsCache.map((t) => {
+        const st = supStatusMeta(t.status);
+        const isSel = t.protocol === selectedTicketProtocol;
+        const unreadDot = t.unreadByAdmin ? `<span class="pill pill-err" style="margin-left:4px;">NOVO</span>` : "";
+        return `
+          <div class="ticket-item ${isSel ? "selected" : ""}" data-proto="${esc(t.protocol)}">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <div><strong style="color:var(--cyan);">${esc(t.protocol)}</strong>${unreadDot}</div>
+              <span class="pill ${st.cls}">${st.label}</span>
+            </div>
+            <div style="font-weight:700;font-size:13px;margin-top:4px;">${esc(t.subject)}</div>
+            <div style="font-size:11px;color:var(--muted);margin-top:3px;">
+              ${esc(t.appName)} • ${esc(t.requesterName)} • ${fmtSupDate(t.updatedAtMs)}
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      box.querySelectorAll("[data-proto]").forEach((el) => {
+        el.addEventListener("click", () => {
+          const ticket = supportTicketsCache.find((t) => t.protocol === el.dataset.proto);
+          if (ticket) {
+            selectedTicketProtocol = ticket.protocol;
+            renderSupportList();
+            renderSupportDetail(ticket);
+            if (ticket.unreadByAdmin) {
+              apiFetch("/api/admin/support", {
+                method: "POST",
+                body: JSON.stringify({ action: "mark_read", protocol: ticket.protocol }),
+              }).then(() => { ticket.unreadByAdmin = false; renderSupportList(); }).catch(() => {});
+            }
+          }
+        });
+      });
+    }
+
+    function renderSupportDetail(t) {
+      $("supportEmptyDetail").classList.add("hidden");
+      $("supportActiveDetail").classList.remove("hidden");
+      const st = supStatusMeta(t.status);
+      $("sdProtocol").textContent = t.protocol;
+      $("sdAppPill").textContent = t.appName || t.appId;
+      $("sdStatusPill").className = `pill ${st.cls}`;
+      $("sdStatusPill").textContent = st.label;
+      $("sdSubject").textContent = t.subject;
+      $("sdRequesterInfo").innerHTML = `
+        <strong>Usuario:</strong> ${esc(t.requesterName)}
+        ${t.requesterCity ? ` (${esc(t.requesterCity)})` : ""}<br/>
+        <strong>Contato:</strong> ${esc(t.requesterContact)} • <strong>Categoria:</strong> ${esc(t.category)}
+        ${t.requesterMeta ? `<br/><strong>Info extra:</strong> <code>${esc(t.requesterMeta)}</code>` : ""}
+      `;
+
+      const msgs = Array.isArray(t.messages) ? t.messages : [];
+      $("sdChatThread").innerHTML = msgs.map((m) => {
+        const isAdmin = m.sender === "admin";
+        return `
+          <div class="msg-bubble ${isAdmin ? "msg-admin" : "msg-user"}">
+            <div style="font-size:10px;color:var(--muted);font-weight:700;margin-bottom:3px;">
+              ${esc(isAdmin ? "🎧 Suporte GOS" : (m.senderName || "Usuario"))} • ${fmtSupDate(m.createdAtMs)}
+            </div>
+            <div>${esc(m.text)}</div>
+          </div>
+        `;
+      }).join("");
+      $("sdChatThread").scrollTop = $("sdChatThread").scrollHeight;
+    }
+
+    async function sendAdminSupportReply(overrideStatus = "") {
+      if (!selectedTicketProtocol) return;
+      const msg = $("sdReplyText").value.trim();
+      if (!msg) return showToast("Digite uma resposta antes de enviar.", true);
+      try {
+        const res = await apiFetch("/api/admin/support", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "reply",
+            protocol: selectedTicketProtocol,
+            message: msg,
+            status: overrideStatus,
+          }),
+        });
+        $("sdReplyText").value = "";
+        showToast("Resposta enviada ao chamado!");
+        if (res.ticket) renderSupportDetail(res.ticket);
+        loadSupportTickets();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    async function setAdminTicketStatus(newStatus) {
+      if (!selectedTicketProtocol) return;
+      try {
+        await apiFetch("/api/admin/support", {
+          method: "POST",
+          body: JSON.stringify({ action: "set_status", protocol: selectedTicketProtocol, status: newStatus }),
+        });
+        showToast(`Status atualizado para ${newStatus}.`);
+        loadSupportTickets();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    $("supFilterApp").addEventListener("change", loadSupportTickets);
+    $("supFilterStatus").addEventListener("change", loadSupportTickets);
+    $("btnReloadSupport").addEventListener("click", loadSupportTickets);
+    $("adminSupportReplyForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      sendAdminSupportReply("");
+    });
+    $("btnReplyAndResolve").addEventListener("click", () => sendAdminSupportReply("RESOLVED"));
+    $("btnStatusOpen").addEventListener("click", () => setAdminTicketStatus("OPEN"));
+    $("btnStatusResolved").addEventListener("click", () => setAdminTicketStatus("RESOLVED"));
+    $("btnDeleteTicket").addEventListener("click", async () => {
+      if (!selectedTicketProtocol) return;
+      if (!confirm(`Excluir permanentemente o chamado ${selectedTicketProtocol}?`)) return;
+      try {
+        await apiFetch("/api/admin/support", {
+          method: "POST",
+          body: JSON.stringify({ action: "delete", protocol: selectedTicketProtocol }),
+        });
+        selectedTicketProtocol = "";
+        showToast("Chamado excluido.");
+        loadSupportTickets();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+    $("btnCopySupportLink").addEventListener("click", () => {
+      const app = $("supFilterApp").value;
+      const base = `${window.location.origin}/suporte`;
+      const fullUrl = app && app !== "all" ? `${base}?app=${encodeURIComponent(app)}` : base;
+      navigator.clipboard?.writeText(fullUrl).then(
+        () => showToast(`Link copiado: ${fullUrl}`),
+        () => showToast(fullUrl),
+      );
+    });
+
+    $("btnRefresh").addEventListener("click", () => {
+      loadOverview();
+      if (!$("tab-support").classList.contains("hidden")) loadSupportTickets();
+    });
     $("btnLogout").addEventListener("click", () => {
       hubToken = "";
       localStorage.removeItem(TOKEN_KEY);
