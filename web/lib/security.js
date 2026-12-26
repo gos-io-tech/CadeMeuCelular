@@ -60,18 +60,34 @@ function getHubSecret() {
   return String(process.env.HUB_ADMIN_SECRET || process.env.HUB_ADMIN_PASSWORD || "").trim();
 }
 
-function issueHubToken(email) {
+function issueHubToken(email, extra = {}) {
   const secret = getHubSecret();
   if (!secret) throw new Error("HUB_ADMIN_SECRET nao configurado no ambiente.");
-  const payload = Buffer.from(
-    JSON.stringify({
-      email: String(email || "").toLowerCase(),
-      exp: Date.now() + 12 * 60 * 60 * 1000, // 12 horas
-    }),
-    "utf8",
-  ).toString("base64url");
+  const tokenPayload = {
+    email: String(email || "").toLowerCase(),
+    exp: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 dias (pratico para uso diario no celular)
+  };
+  if (extra && extra.name) tokenPayload.name = String(extra.name).slice(0, 80);
+  if (extra && extra.picture) tokenPayload.picture = String(extra.picture).slice(0, 300);
+  if (extra && extra.provider) tokenPayload.provider = String(extra.provider).slice(0, 40);
+  const payload = Buffer.from(JSON.stringify(tokenPayload), "utf8").toString("base64url");
   const sig = crypto.createHmac("sha256", secret).update(payload).digest("base64url");
   return `${payload}.${sig}`;
+}
+
+function getAllowedAdminEmails() {
+  const raw = String(process.env.HUB_ADMIN_EMAILS || process.env.HUB_ADMIN_EMAIL || "eder.godoi@gmail.com");
+  const list = raw
+    .split(/[;,\s]+/)
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  return list.length > 0 ? Array.from(new Set(list)) : ["eder.godoi@gmail.com"];
+}
+
+function isAllowedAdminEmail(email) {
+  const normalized = String(email || "").trim().toLowerCase();
+  if (!normalized) return false;
+  return getAllowedAdminEmails().some((allowed) => timingSafeEqualStr(normalized, allowed));
 }
 
 function verifyHubToken(token) {
@@ -142,6 +158,8 @@ module.exports = {
   parseBody,
   getBearerToken,
   timingSafeEqualStr,
+  getAllowedAdminEmails,
+  isAllowedAdminEmail,
   issueHubToken,
   verifyHubToken,
   requireHubAdmin,

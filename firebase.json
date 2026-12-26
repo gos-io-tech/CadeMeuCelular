@@ -5,7 +5,11 @@
   },
   "auth": {
     "providers": {
-      "emailPassword": true
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "GOS Hub",
+        "supportEmail": "eder.godoi@gmail.com"
+      }
     }
   }
 }

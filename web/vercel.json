@@ -17,10 +17,19 @@
       ]
     }
   ],
+  "redirects": [
+    {
+      "source": "/admin",
+      "destination": "https://gos-project-manager.vercel.app",
+      "permanent": true
+    },
+    {
+      "source": "/hub",
+      "destination": "https://gos-project-manager.vercel.app",
+      "permanent": true
+    }
+  ],
   "rewrites": [
-    { "source": "/admin", "destination": "/admin.html" },
-    { "source": "/hub", "destination": "/admin.html" },
-    { "source": "/suporte", "destination": "/suporte.html" },
-    { "source": "/ajuda", "destination": "/suporte.html" }
+    { "source": "/ajuda", "destination": "/suporte" }
   ]
 }

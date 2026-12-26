@@ -288,4 +288,25 @@ test("support ticket creation validation, protocol generation, and access verifi
   assert.equal("requesterContact" in pub, false);
 });
 
+const { isAllowedAdminEmail } = require("../lib/security");
+
+test("isAllowedAdminEmail and issueHubToken preserve Google profile metadata", () => {
+  process.env.HUB_ADMIN_EMAILS = "eder.godoi@gmail.com, contatocaronapaga@gmail.com";
+  assert.equal(isAllowedAdminEmail("Eder.Godoi@gmail.com"), true);
+  assert.equal(isAllowedAdminEmail("contatocaronapaga@gmail.com"), true);
+  assert.equal(isAllowedAdminEmail("intruder@gmail.com"), false);
+
+  const token = issueHubToken("eder.godoi@gmail.com", {
+    name: "Eder Godoi",
+    picture: "https://lh3.googleusercontent.com/avatar.jpg",
+    provider: "google.com",
+  });
+  const decoded = verifyHubToken(token);
+  assert.equal(decoded.email, "eder.godoi@gmail.com");
+  assert.equal(decoded.name, "Eder Godoi");
+  assert.equal(decoded.provider, "google.com");
+});
+
+
+
 
