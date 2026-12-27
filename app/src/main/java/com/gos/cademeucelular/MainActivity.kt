@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.core.content.FileProvider
 import com.gos.cademeucelular.data.GalleryMediaItem
+import com.gos.cademeucelular.data.ImeiHelper
 import com.gos.cademeucelular.data.SmsCleanerEngine
 import com.gos.cademeucelular.data.StorageCleanerEngine
 import com.gos.cademeucelular.service.ApkUpdateManager
@@ -181,6 +182,24 @@ private fun CadeAppShell(
             viewModel.scanSmsMessages()
         } else {
             viewModel.showStatusMessage("Permissao de leitura de SMS nao concedida.")
+        }
+    }
+
+    var autoDetectedImei by remember { mutableStateOf("") }
+
+    val phoneStateImeiLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            val detected = ImeiHelper.tryReadAutomaticImei(activity)
+            if (detected != null) {
+                autoDetectedImei = detected
+                viewModel.showStatusMessage("IMEI lido automaticamente! Toque em Salvar no Cofre.")
+            } else {
+                viewModel.showStatusMessage("Android bloqueou a leitura direta. Use 'Sobre' ou '*#06#' e toque em Colar IMEI.")
+            }
+        } else {
+            viewModel.showStatusMessage("Permissao negada. Use 'Sobre' ou '*#06#' e toque em Colar IMEI.")
         }
     }
 
@@ -499,6 +518,27 @@ private fun CadeAppShell(
                             activity.startActivity(Intent.createChooser(shareIntent, "Compartilhar ficha de emergencia"))
                         }
                     },
+                    onOpenImeiDialer = {
+                        runCatching { activity.startActivity(ImeiHelper.createDialImeiIntent()) }
+                    },
+                    onOpenAboutPhone = {
+                        runCatching { activity.startActivity(ImeiHelper.createDeviceInfoSettingsIntent()) }
+                    },
+                    onRequestAutoReadImei = {
+                        if (ImeiHelper.hasReadPhoneStatePermission(activity)) {
+                            val detected = ImeiHelper.tryReadAutomaticImei(activity)
+                            if (detected != null) {
+                                autoDetectedImei = detected
+                                viewModel.showStatusMessage("IMEI lido automaticamente! Toque em Salvar no Cofre.")
+                            } else {
+                                viewModel.showStatusMessage("Nao foi possivel ler o IMEI direto. Use 'Sobre' ou '*#06#'.")
+                            }
+                        } else {
+                            phoneStateImeiLauncher.launch(Manifest.permission.READ_PHONE_STATE)
+                        }
+                    },
+                    onNotify = viewModel::showStatusMessage,
+                    autoDetectedImei = autoDetectedImei,
                 )
 
                 3 -> SubscriptionScreen(

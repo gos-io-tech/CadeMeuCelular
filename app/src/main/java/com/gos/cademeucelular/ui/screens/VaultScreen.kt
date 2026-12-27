@@ -17,8 +17,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.GppGood
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -26,6 +29,7 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -45,12 +49,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gos.cademeucelular.CadeUiState
+import com.gos.cademeucelular.data.ImeiHelper
 import com.gos.cademeucelular.ui.theme.AmberWarn
 import com.gos.cademeucelular.ui.theme.BgCard
 import com.gos.cademeucelular.ui.theme.BgCardElevated
@@ -72,7 +78,13 @@ fun VaultScreen(
     onDialPhone: (String) -> Unit,
     onOpenExternalUrl: (String) -> Unit,
     onShareEmergencyKit: (String) -> Unit,
+    onOpenImeiDialer: () -> Unit,
+    onOpenAboutPhone: () -> Unit,
+    onRequestAutoReadImei: () -> Unit,
+    onNotify: (String) -> Unit,
+    autoDetectedImei: String = "",
 ) {
+    val context = LocalContext.current
     var alias by remember { mutableStateOf("") }
     var imei by remember { mutableStateOf("") }
     var invoice by remember { mutableStateOf("") }
@@ -89,6 +101,12 @@ fun VaultScreen(
         invoice = state.device?.invoiceNote.orEmpty()
         trustedName = state.profile?.trustedContactName.orEmpty()
         trustedPhone = state.profile?.trustedContactPhone.orEmpty()
+    }
+
+    LaunchedEffect(autoDetectedImei) {
+        if (autoDetectedImei.isNotBlank()) {
+            imei = autoDetectedImei
+        }
     }
 
     LaunchedEffect(
@@ -402,11 +420,85 @@ fun VaultScreen(
                 OutlinedTextField(
                     value = imei,
                     onValueChange = { imei = it },
-                    label = { Text("IMEI 1 / IMEI 2 (digite *#06#)") },
+                    label = { Text("IMEI 1 / IMEI 2 (15 dígitos)") },
                     placeholder = { Text("Ex: 354812091234567") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+
+                val imeiValidation = remember(imei) { ImeiHelper.validateFieldText(imei) }
+                if (imeiValidation.second.isNotBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (imeiValidation.first) Icons.Default.CheckCircle else Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = if (imeiValidation.first) EmeraldPrimary else AmberWarn,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = imeiValidation.second,
+                            color = if (imeiValidation.first) EmeraldPrimary else AmberWarn,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+
+                // Captura rapida do IMEI (Android 8/9 automatico + atalhos *#06# / Sobre / Colar Luhn)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onOpenImeiDialer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Default.Dialpad, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.size(4.dp))
+                        Text("*#06#", fontSize = 11.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onOpenAboutPhone,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.size(4.dp))
+                        Text("Sobre", fontSize = 11.sp)
+                    }
+                    Button(
+                        onClick = {
+                            val pasted = ImeiHelper.readValidImeisFromClipboard(context)
+                            if (pasted != null) {
+                                imei = pasted
+                                onNotify("IMEI válido capturado da área de transferência! Toque em Salvar no Cofre.")
+                            } else {
+                                onNotify("Nenhum IMEI válido (15 dígitos) copiado. Abra 'Sobre' ou disque *#06# para copiar.")
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = CyanAccent, contentColor = Color(0xFF042F2E)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1.1f),
+                    ) {
+                        Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.size(4.dp))
+                        Text("Colar IMEI", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                if (ImeiHelper.supportsAutoRead()) {
+                    OutlinedButton(
+                        onClick = onRequestAutoReadImei,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Ler IMEI automaticamente (Android 8/9)", color = EmeraldPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
 
                 OutlinedTextField(
                     value = invoice,

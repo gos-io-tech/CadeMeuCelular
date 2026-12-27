@@ -314,4 +314,24 @@ class CadeDomainTest {
         )
         assertEquals(com.gos.cademeucelular.data.SmsJunkCategory.OLD_MESSAGES, ancient.first)
     }
+
+    @Test
+    fun imeiHelper_validatesLuhnAndExtractsDualSimImeisFromClipboardText() {
+        assertTrue(com.gos.cademeucelular.data.ImeiHelper.isValidImeiLuhn("490154203237518"))
+        assertFalse(com.gos.cademeucelular.data.ImeiHelper.isValidImeiLuhn("490154203237519"))
+        assertFalse(com.gos.cademeucelular.data.ImeiHelper.isValidImeiLuhn("12345"))
+        assertFalse(com.gos.cademeucelular.data.ImeiHelper.isValidImeiLuhn("000000000000000"))
+
+        val messyClipboard = """
+            IMEI (slot 1): 490154203237518
+            IMEI (slot 2): 356938035643809
+            S/N: R58N1234567
+        """.trimIndent()
+        val extracted = com.gos.cademeucelular.data.ImeiHelper.extractAllValidImeis(messyClipboard)
+        assertEquals(listOf("490154203237518", "356938035643809"), extracted)
+
+        val fieldCheck = com.gos.cademeucelular.data.ImeiHelper.validateFieldText("490154203237518 / 356938035643809")
+        assertTrue(fieldCheck.first)
+        assertTrue(fieldCheck.second.contains("2 IMEIs"))
+    }
 }
