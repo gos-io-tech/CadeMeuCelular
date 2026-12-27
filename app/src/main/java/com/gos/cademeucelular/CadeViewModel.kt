@@ -3,8 +3,11 @@ package com.gos.cademeucelular
 import android.Manifest
 import android.app.Activity
 import android.app.Application
+import android.app.NotificationManager
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -17,15 +20,19 @@ import com.gos.cademeucelular.data.CadeRepository
 import com.gos.cademeucelular.data.DeviceInfoCollector
 import com.gos.cademeucelular.data.DeviceRecord
 import com.gos.cademeucelular.data.DeviceSnapshot
+import com.gos.cademeucelular.data.LocalTriggerParser
 import com.gos.cademeucelular.data.RemoteCommand
 import com.gos.cademeucelular.data.RemoteCommandType
 import com.gos.cademeucelular.data.SecurityAlert
 import com.gos.cademeucelular.data.SubscriptionAccessState
 import com.gos.cademeucelular.data.UserProfile
 import com.gos.cademeucelular.service.AlarmController
+import com.gos.cademeucelular.service.AntiTouchChargerService
+import com.gos.cademeucelular.service.ClapDetectorService
 import com.gos.cademeucelular.service.CommandExecutor
 import com.gos.cademeucelular.service.LocationReporter
 import com.gos.cademeucelular.service.LostModeTrackingService
+import com.gos.cademeucelular.service.WhatsAppNotificationListener
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,12 +44,31 @@ data class PermissionChecklist(
     val hasBackgroundLocation: Boolean = false,
     val hasNotifications: Boolean = false,
     val hasDeviceAdmin: Boolean = false,
+    val hasSms: Boolean = false,
+    val hasNotificationAccess: Boolean = false,
+    val hasRecordAudio: Boolean = false,
+    val hasDndAccess: Boolean = false,
+    val isIgnoringBatteryOptimizations: Boolean = false,
 ) {
     val completedCount: Int
         get() = listOf(hasFineLocation, hasBackgroundLocation, hasNotifications, hasDeviceAdmin).count { it }
     val allGranted: Boolean
         get() = completedCount == 4
 }
+
+data class DirectTriggerState(
+    val smsTriggerEnabled: Boolean = false,
+    val whatsappLocalTriggerEnabled: Boolean = false,
+    val hasLocalTriggerPin: Boolean = false,
+    val clapDetectorEnabled: Boolean = false,
+    val clapOnlyOnWifi: Boolean = false,
+    val clapSensitivity: Int = 2,
+    val clapFlashlightEnabled: Boolean = true,
+    val isClapRunning: Boolean = false,
+    val antiTouchChargerEnabled: Boolean = false,
+    val antiTouchMotionEnabled: Boolean = false,
+    val isAntiTouchRunning: Boolean = false,
+)
 
 data class CadeUiState(
     val isCheckingSession: Boolean = true,
@@ -55,6 +81,7 @@ data class CadeUiState(
     val device: DeviceRecord? = null,
     val alerts: List<SecurityAlert> = emptyList(),
     val permissions: PermissionChecklist = PermissionChecklist(),
+    val directTriggers: DirectTriggerState = DirectTriggerState(),
     val billing: SubscriptionBillingState = SubscriptionBillingState(),
     val isAlarmRinging: Boolean = false,
     val statusMessage: String? = null,
@@ -86,9 +113,20 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         refreshPermissions()
+        refreshDirectTriggerState()
         viewModelScope.launch {
             AlarmController.isRinging.collect { ringing ->
                 _uiState.update { it.copy(isAlarmRinging = ringing) }
+            }
+        }
+        viewModelScope.launch {
+            ClapDetectorService.isRunning.collect { running ->
+                _uiState.update { it.copy(directTriggers = it.directTriggers.copy(isClapRunning = running)) }
+            }
+        }
+        viewModelScope.launch {
+            AntiTouchChargerService.isRunning.collect { running ->
+                _uiState.update { it.copy(directTriggers = it.directTriggers.copy(isAntiTouchRunning = running)) }
             }
         }
         viewModelScope.launch {
@@ -151,6 +189,17 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
             true
         }
         val admin = LocationReporter.isDeviceAdminActive(appContext)
+        val hasReceiveSms = ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECEIVE_SMS) ==
+            PackageManager.PERMISSION_GRANTED
+        val hasSendSms = ContextCompat.checkSelfPermission(appContext, Manifest.permission.SEND_SMS) ==
+            PackageManager.PERMISSION_GRANTED
+        val hasNotifAccess = WhatsAppNotificationListener.isEnabled(appContext)
+        val hasAudio = ClapDetectorService.hasRecordAudioPermission(appContext)
+        val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        val hasDnd = nm?.isNotificationPolicyAccessGranted == true
+        val pm = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val ignoringBattery = pm?.isIgnoringBatteryOptimizations(appContext.packageName) == true
+
         _uiState.update {
             it.copy(
                 permissions = PermissionChecklist(
@@ -158,6 +207,32 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
                     hasBackgroundLocation = background,
                     hasNotifications = notif,
                     hasDeviceAdmin = admin,
+                    hasSms = hasReceiveSms && hasSendSms,
+                    hasNotificationAccess = hasNotifAccess,
+                    hasRecordAudio = hasAudio,
+                    hasDndAccess = hasDnd,
+                    isIgnoringBatteryOptimizations = ignoringBattery,
+                ),
+            )
+        }
+        refreshDirectTriggerState()
+    }
+
+    private fun refreshDirectTriggerState() {
+        _uiState.update {
+            it.copy(
+                directTriggers = DirectTriggerState(
+                    smsTriggerEnabled = prefs.smsTriggerEnabled,
+                    whatsappLocalTriggerEnabled = prefs.whatsappLocalTriggerEnabled,
+                    hasLocalTriggerPin = prefs.hasLocalTriggerPin,
+                    clapDetectorEnabled = prefs.clapDetectorEnabled,
+                    clapOnlyOnWifi = prefs.clapOnlyOnWifi,
+                    clapSensitivity = prefs.clapSensitivity,
+                    clapFlashlightEnabled = prefs.clapFlashlightEnabled,
+                    isClapRunning = ClapDetectorService.isRunning.value,
+                    antiTouchChargerEnabled = prefs.antiTouchChargerEnabled,
+                    antiTouchMotionEnabled = prefs.antiTouchMotionEnabled,
+                    isAntiTouchRunning = AntiTouchChargerService.isRunning.value,
                 ),
             )
         }
@@ -393,39 +468,91 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun saveWhatsAppConfig(
-        enabled: Boolean,
-        primaryPhone: String,
-        secondaryPhone: String,
-        pin: String,
+    fun saveDirectTriggers(
+        smsEnabled: Boolean,
+        whatsappLocalEnabled: Boolean,
+        newPin: String,
     ) {
-        val uid = repository.currentUid ?: return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
-            runCatching {
-                repository.updateWhatsAppSettings(
-                    uid = uid,
-                    enabled = enabled,
-                    rawPhones = listOf(primaryPhone, secondaryPhone),
-                    newPin = pin,
-                )
-            }.onSuccess {
-                _uiState.update {
-                    it.copy(
-                        isBusy = false,
-                        statusMessage = if (enabled) {
-                            "Comandos por WhatsApp ativados com sucesso!"
-                        } else {
-                            "Configuracao de WhatsApp salva (desativado)."
-                        },
-                    )
-                }
-            }.onFailure { err ->
-                _uiState.update {
-                    it.copy(isBusy = false, errorMessage = err.message ?: "Erro ao salvar configuracao do WhatsApp.")
-                }
+        val cleanPin = newPin.trim()
+        if (cleanPin.isNotEmpty() && !LocalTriggerParser.isValidPin(cleanPin)) {
+            _uiState.update { it.copy(errorMessage = "O PIN deve ter entre 4 e 8 digitos numericos.") }
+            return
+        }
+        val willHavePin = cleanPin.isNotEmpty() || prefs.hasLocalTriggerPin
+        if ((smsEnabled || whatsappLocalEnabled) && !willHavePin) {
+            _uiState.update { it.copy(errorMessage = "Defina um PIN secreto (4 a 8 digitos) para ativar os gatilhos diretos.") }
+            return
+        }
+        if (cleanPin.isNotEmpty()) {
+            prefs.setLocalTriggerPin(cleanPin)
+        }
+        prefs.smsTriggerEnabled = smsEnabled
+        prefs.whatsappLocalTriggerEnabled = whatsappLocalEnabled
+        refreshPermissions()
+
+        val perms = _uiState.value.permissions
+        val hint = buildString {
+            append("Gatilhos diretos salvos!")
+            if (smsEnabled && !perms.hasSms) {
+                append(" Falta liberar permissao de SMS.")
+            }
+            if (whatsappLocalEnabled && !perms.hasNotificationAccess) {
+                append(" Falta liberar Acesso a Notificacoes para WhatsApp.")
             }
         }
+        _uiState.update { it.copy(statusMessage = hint, errorMessage = null) }
+    }
+
+    fun updateClapDetector(
+        enabled: Boolean,
+        onlyOnWifi: Boolean = prefs.clapOnlyOnWifi,
+        sensitivity: Int = prefs.clapSensitivity,
+        flashTorch: Boolean = prefs.clapFlashlightEnabled,
+    ) {
+        if (enabled && !ClapDetectorService.hasRecordAudioPermission(appContext)) {
+            _uiState.update { it.copy(errorMessage = "Conceda permissao de microfone para ativar Encontrar por Palmas.") }
+            return
+        }
+        prefs.clapDetectorEnabled = enabled
+        prefs.clapOnlyOnWifi = onlyOnWifi
+        prefs.clapSensitivity = sensitivity.coerceIn(1, 3)
+        prefs.clapFlashlightEnabled = flashTorch
+
+        if (enabled) {
+            ClapDetectorService.start(appContext)
+            _uiState.update {
+                it.copy(
+                    statusMessage = "Encontrar por Palmas ativo! Bata 2 palmas para fazer o celular tocar.",
+                    errorMessage = null,
+                )
+            }
+        } else {
+            ClapDetectorService.stop(appContext)
+            _uiState.update { it.copy(statusMessage = "Encontrar por Palmas desativado.", errorMessage = null) }
+        }
+        refreshDirectTriggerState()
+    }
+
+    fun updateAntiTouch(
+        chargerEnabled: Boolean,
+        motionEnabled: Boolean,
+    ) {
+        prefs.antiTouchChargerEnabled = chargerEnabled
+        prefs.antiTouchMotionEnabled = motionEnabled
+
+        if (chargerEnabled || motionEnabled) {
+            AntiTouchChargerService.start(appContext)
+            _uiState.update {
+                it.copy(
+                    statusMessage = "Modo Nao Mexa armado! Voce tem 4 segundos para deixar o aparelho parado.",
+                    errorMessage = null,
+                )
+            }
+        } else {
+            AntiTouchChargerService.stop(appContext)
+            _uiState.update { it.copy(statusMessage = "Modo Nao Mexa desarmado.", errorMessage = null) }
+        }
+        refreshDirectTriggerState()
     }
 
     fun toggleTestAlarm() {
@@ -437,8 +564,8 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
             AlarmController.stopAlarm(appContext)
             _uiState.update { it.copy(statusMessage = "Sirene de teste silenciada.") }
         } else {
-            AlarmController.startAlarm(appContext)
-            _uiState.update { it.copy(statusMessage = "Sirene tocando no volume maximo (toque novamente para parar).") }
+            AlarmController.startAlarm(appContext, flashTorch = true)
+            _uiState.update { it.copy(statusMessage = "Sirene + lanterna ativas no volume maximo (toque novamente para parar).") }
         }
     }
 
@@ -534,6 +661,7 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
         detachListeners()
         AlarmController.stopAlarm(appContext)
         LostModeTrackingService.stop(appContext)
+        AntiTouchChargerService.stop(appContext)
         prefs.clearOnLogout()
         repository.signOut()
         _uiState.update {

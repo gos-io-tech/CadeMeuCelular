@@ -1,12 +1,14 @@
 package com.gos.cademeucelular
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -16,7 +18,6 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fingerprint
@@ -83,6 +84,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@SuppressLint("BatteryLife")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CadeAppShell(
@@ -99,6 +101,21 @@ private fun CadeAppShell(
     ) {
         viewModel.refreshPermissions()
         viewModel.syncDeviceNow()
+    }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        viewModel.refreshPermissions()
+        if (granted) {
+            val dt = state.directTriggers
+            viewModel.updateClapDetector(
+                enabled = true,
+                onlyOnWifi = dt.clapOnlyOnWifi,
+                sensitivity = dt.clapSensitivity,
+                flashTorch = dt.clapFlashlightEnabled,
+            )
+        }
     }
 
     val adminLauncher = rememberLauncherForActivityResult(
@@ -156,7 +173,7 @@ private fun CadeAppShell(
                     Text(
                         text = when (selectedTab) {
                             0 -> "CadeMeuCelular"
-                            1 -> "Cofre & Identidade"
+                            1 -> "Gatilhos & Cofre B.O."
                             else -> "Assinatura & Conta"
                         },
                         color = TextPrimary,
@@ -182,8 +199,8 @@ private fun CadeAppShell(
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Default.Fingerprint, contentDescription = "Cofre") },
-                    label = { Text("Cofre B.O.") },
+                    icon = { Icon(Icons.Default.Fingerprint, contentDescription = "Gatilhos e Cofre") },
+                    label = { Text("Gatilhos") },
                 )
                 NavigationBarItem(
                     selected = selectedTab == 2,
@@ -235,6 +252,27 @@ private fun CadeAppShell(
                         }
                         adminLauncher.launch(adminIntent)
                     },
+                    onRequestRecordAudio = {
+                        audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    },
+                    onRequestDndAccess = {
+                        runCatching {
+                            activity.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                        }
+                    },
+                    onRequestBatteryExemption = {
+                        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                            data = Uri.parse("package:${activity.packageName}")
+                        }
+                        runCatching { activity.startActivity(intent) }.onFailure {
+                            runCatching {
+                                activity.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                            }
+                        }
+                    },
+                    onUpdateClapDetector = viewModel::updateClapDetector,
+                    onUpdateAntiTouch = viewModel::updateAntiTouch,
+                    onOpenDirectTriggers = { selectedTab = 1 },
                     onSyncNow = viewModel::syncDeviceNow,
                     onToggleAlarm = viewModel::toggleTestAlarm,
                     onToggleLostMode = viewModel::toggleLocalLostMode,
@@ -250,11 +288,25 @@ private fun CadeAppShell(
                 1 -> VaultScreen(
                     state = state,
                     onSaveVault = viewModel::saveVaultInfo,
-                    onSaveWhatsApp = viewModel::saveWhatsAppConfig,
-                    onOpenWhatsAppBot = { url ->
+                    onSaveDirectTriggers = viewModel::saveDirectTriggers,
+                    onRequestSmsPermission = {
+                        permissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.RECEIVE_SMS,
+                                Manifest.permission.SEND_SMS,
+                            ),
+                        )
+                    },
+                    onOpenNotificationAccessSettings = {
                         runCatching {
-                            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            activity.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                         }
+                    },
+                    onOpenAppDetailsSettings = {
+                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.parse("package:${activity.packageName}")
+                        }
+                        runCatching { activity.startActivity(intent) }
                     },
                     onShareEmergencyKit = { text ->
                         val shareIntent = Intent(Intent.ACTION_SEND).apply {

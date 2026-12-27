@@ -2,8 +2,12 @@ package com.gos.cademeucelular.data
 
 import android.content.Context
 import androidx.core.content.edit
+import java.util.UUID
 
-/** Armazena preferencias locais essenciais para boot, modo perdido, verificacao de SIM e lembrete diario. */
+/**
+ * Armazena preferencias locais essenciais para boot, modo perdido, verificacao de SIM,
+ * gatilhos diretos offline (SMS, WhatsApp local, Palmas, Carregador) e lembrete diario.
+ */
 class CadePreferences(context: Context) {
     private val prefs = context.getSharedPreferences("cademeucelular_prefs", Context.MODE_PRIVATE)
 
@@ -45,6 +49,102 @@ class CadePreferences(context: Context) {
         get() = prefs.getString("web_panel_url", "https://cademeucelular.vercel.app") ?: "https://cademeucelular.vercel.app"
         set(value) { prefs.edit { putString("web_panel_url", value.trim().trimEnd('/')) } }
 
+    // --- Gatilhos Diretos (APK fora da Play Store: sem Meta Cloud API) ---
+
+    var smsTriggerEnabled: Boolean
+        get() = prefs.getBoolean("sms_trigger_enabled", false)
+        set(value) { prefs.edit { putBoolean("sms_trigger_enabled", value) } }
+
+    var whatsappLocalTriggerEnabled: Boolean
+        get() = prefs.getBoolean("wa_local_trigger_enabled", false)
+        set(value) { prefs.edit { putBoolean("wa_local_trigger_enabled", value) } }
+
+    var localTriggerPinSalt: String
+        get() {
+            val existing = prefs.getString("local_trigger_pin_salt", "").orEmpty()
+            if (existing.isNotBlank()) return existing
+            val created = UUID.randomUUID().toString()
+            prefs.edit { putString("local_trigger_pin_salt", created) }
+            return created
+        }
+        set(value) { prefs.edit { putString("local_trigger_pin_salt", value) } }
+
+    var localTriggerPinHash: String
+        get() = prefs.getString("local_trigger_pin_hash", "") ?: ""
+        set(value) { prefs.edit { putString("local_trigger_pin_hash", value) } }
+
+    val hasLocalTriggerPin: Boolean
+        get() = localTriggerPinHash.length == 64
+
+    var localTriggerFailedAttempts: Int
+        get() = prefs.getInt("local_trigger_failed_attempts", 0)
+        set(value) { prefs.edit { putInt("local_trigger_failed_attempts", value) } }
+
+    var localTriggerLockedUntilMs: Long
+        get() = prefs.getLong("local_trigger_locked_until_ms", 0L)
+        set(value) { prefs.edit { putLong("local_trigger_locked_until_ms", value) } }
+
+    // --- Encontrar por Palmas (100% offline) ---
+
+    var clapDetectorEnabled: Boolean
+        get() = prefs.getBoolean("clap_detector_enabled", false)
+        set(value) { prefs.edit { putBoolean("clap_detector_enabled", value) } }
+
+    var clapOnlyOnWifi: Boolean
+        get() = prefs.getBoolean("clap_only_on_wifi", false)
+        set(value) { prefs.edit { putBoolean("clap_only_on_wifi", value) } }
+
+    var clapSensitivity: Int
+        get() = prefs.getInt("clap_sensitivity", 1).coerceIn(0, 2)
+        set(value) { prefs.edit { putInt("clap_sensitivity", value.coerceIn(0, 2)) } }
+
+    var clapFlashlightEnabled: Boolean
+        get() = prefs.getBoolean("clap_flashlight_enabled", true)
+        set(value) { prefs.edit { putBoolean("clap_flashlight_enabled", value) } }
+
+    // --- Alarme "Nao Mexa" (Carregador / Movimento) ---
+
+    var antiTouchChargerEnabled: Boolean
+        get() = prefs.getBoolean("anti_touch_charger_enabled", false)
+        set(value) { prefs.edit { putBoolean("anti_touch_charger_enabled", value) } }
+
+    var antiTouchMotionEnabled: Boolean
+        get() = prefs.getBoolean("anti_touch_motion_enabled", false)
+        set(value) { prefs.edit { putBoolean("anti_touch_motion_enabled", value) } }
+
+    fun setLocalTriggerPin(rawPin: String): Boolean {
+        val clean = rawPin.trim()
+        if (!LocalTriggerParser.isValidPin(clean)) return false
+        val salt = localTriggerPinSalt
+        localTriggerPinHash = LocalTriggerParser.hashPin(salt, clean)
+        resetLocalTriggerRateLimit()
+        return true
+    }
+
+    fun verifyLocalTriggerPinWithRateLimit(rawPin: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (!hasLocalTriggerPin) return false
+        if (localTriggerLockedUntilMs > nowMs) return false
+
+        val ok = LocalTriggerParser.verifyPin(localTriggerPinSalt, rawPin, localTriggerPinHash)
+        if (ok) {
+            resetLocalTriggerRateLimit()
+            return true
+        }
+
+        val attempts = localTriggerFailedAttempts + 1
+        localTriggerFailedAttempts = attempts
+        if (attempts >= MAX_PIN_ATTEMPTS) {
+            localTriggerLockedUntilMs = nowMs + LOCKOUT_DURATION_MS
+            localTriggerFailedAttempts = 0
+        }
+        return false
+    }
+
+    fun resetLocalTriggerRateLimit() {
+        localTriggerFailedAttempts = 0
+        localTriggerLockedUntilMs = 0L
+    }
+
     /** Verifica localmente (inclusive offline/em background) se a assinatura ou teste ainda estao vigentes. */
     fun hasValidLocalLicense(nowMs: Long = System.currentTimeMillis()): Boolean {
         if (subscriptionStatus == "expired") return false
@@ -58,6 +158,14 @@ class CadePreferences(context: Context) {
             remove("lost_callback_phone")
             remove("sub_status")
             remove("sub_expires_at")
+            remove("clap_detector_enabled")
+            remove("anti_touch_charger_enabled")
+            remove("anti_touch_motion_enabled")
         }
+    }
+
+    companion object {
+        private const val MAX_PIN_ATTEMPTS = 5
+        private const val LOCKOUT_DURATION_MS = 15 * 60 * 1000L
     }
 }

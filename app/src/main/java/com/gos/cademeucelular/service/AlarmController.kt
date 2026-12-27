@@ -1,6 +1,9 @@
 package com.gos.cademeucelular.service
 
+import android.app.NotificationManager
 import android.content.Context
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
@@ -18,8 +21,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Controla a sirene remota de emergencia no canal `STREAM_ALARM` em volume maximo,
- * tocando e vibrando continuamente mesmo com o telefone no modo silencioso.
+ * Controla a sirene remota/local de emergencia no canal `STREAM_ALARM` em volume maximo,
+ * tocando, vibrando e (opcionalmente) piscando a lanterna mesmo no modo silencioso ou Nao Perturbe.
  */
 object AlarmController {
     private const val AUTO_STOP_MS = 180_000L // 3 minutos de seguranca caso nao seja silenciado
@@ -39,14 +42,35 @@ object AlarmController {
     @Volatile
     private var previousAlarmVolume: Int = -1
     @Volatile
+    private var restoreDndNone: Boolean = false
+    @Volatile
     private var fallbackBeepRunnable: Runnable? = null
     @Volatile
     private var autoStopRunnable: Runnable? = null
+    @Volatile
+    private var torchBlinkRunnable: Runnable? = null
+    @Volatile
+    private var torchCameraId: String? = null
+    @Volatile
+    private var torchStateOn: Boolean = false
 
     @Synchronized
-    fun startAlarm(context: Context) {
+    fun startAlarm(context: Context, flashTorch: Boolean = false) {
         val appContext = context.applicationContext
         stopAlarm(appContext)
+
+        // Se o usuario concedeu permissao de Nao Perturbe (DND) e o aparelho estava em Silencio Total,
+        // libera alarmes temporariamente e restaura ao parar.
+        val notifManager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        if (notifManager != null && notifManager.isNotificationPolicyAccessGranted) {
+            runCatching {
+                val currentFilter = notifManager.currentInterruptionFilter
+                if (currentFilter == NotificationManager.INTERRUPTION_FILTER_NONE) {
+                    restoreDndNone = true
+                    notifManager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALARMS)
+                }
+            }
+        }
 
         val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         if (audioManager != null) {
@@ -77,6 +101,10 @@ object AlarmController {
 
         _isRinging.value = true
 
+        if (flashTorch) {
+            startTorchBlink(appContext)
+        }
+
         val stopTask = Runnable { stopAlarm(appContext) }
         autoStopRunnable = stopTask
         mainHandler.postDelayed(stopTask, AUTO_STOP_MS)
@@ -88,6 +116,7 @@ object AlarmController {
         autoStopRunnable = null
         fallbackBeepRunnable?.let { mainHandler.removeCallbacks(it) }
         fallbackBeepRunnable = null
+        stopTorchBlink(context)
 
         runCatching {
             mediaPlayer?.stop()
@@ -109,15 +138,59 @@ object AlarmController {
         }
         wakeLock = null
 
-        if (context != null && previousAlarmVolume >= 0) {
-            val audioManager = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            runCatching {
-                audioManager?.setStreamVolume(AudioManager.STREAM_ALARM, previousAlarmVolume, 0)
+        if (context != null) {
+            val appContext = context.applicationContext
+            if (previousAlarmVolume >= 0) {
+                val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                runCatching {
+                    audioManager?.setStreamVolume(AudioManager.STREAM_ALARM, previousAlarmVolume, 0)
+                }
+                previousAlarmVolume = -1
             }
-            previousAlarmVolume = -1
+            if (restoreDndNone) {
+                val notifManager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                if (notifManager != null && notifManager.isNotificationPolicyAccessGranted) {
+                    runCatching { notifManager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE) }
+                }
+                restoreDndNone = false
+            }
         }
 
         _isRinging.value = false
+    }
+
+    private fun startTorchBlink(context: Context) {
+        val cm = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return
+        val camId = runCatching {
+            cm.cameraIdList.firstOrNull { id ->
+                cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            }
+        }.getOrNull() ?: return
+
+        torchCameraId = camId
+        torchStateOn = false
+        val blink = object : Runnable {
+            override fun run() {
+                if (!_isRinging.value) return
+                torchStateOn = !torchStateOn
+                runCatching { cm.setTorchMode(camId, torchStateOn) }
+                mainHandler.postDelayed(this, 420L)
+            }
+        }
+        torchBlinkRunnable = blink
+        mainHandler.post(blink)
+    }
+
+    private fun stopTorchBlink(context: Context?) {
+        torchBlinkRunnable?.let { mainHandler.removeCallbacks(it) }
+        torchBlinkRunnable = null
+        val camId = torchCameraId
+        if (context != null && camId != null && torchStateOn) {
+            val cm = context.applicationContext.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+            runCatching { cm?.setTorchMode(camId, false) }
+        }
+        torchStateOn = false
+        torchCameraId = null
     }
 
     private fun startMediaPlayerSiren(context: Context): Boolean {

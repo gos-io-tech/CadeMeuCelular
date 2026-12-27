@@ -55,9 +55,18 @@ class CadeApplication : Application() {
             description = "Lembretes diarios quando a anuidade do CadeMeuCelular estiver vencendo ou expirada."
         }
 
+        val sensorsChannel = NotificationChannel(
+            CHANNEL_SENSORS,
+            "Protecao Ativa (Palmas e Nao Mexa)",
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = "Notificacao discreta enquanto Encontrar por Palmas ou Modo Nao Mexa estiverem armados."
+        }
+
         manager.createNotificationChannel(trackingChannel)
         manager.createNotificationChannel(alertChannel)
         manager.createNotificationChannel(billingChannel)
+        manager.createNotificationChannel(sensorsChannel)
     }
 
     private fun scheduleDailyRenewalCheck() {
@@ -73,6 +82,7 @@ class CadeApplication : Application() {
         const val CHANNEL_TRACKING = "cmc_tracking"
         const val CHANNEL_ALERTS = "cmc_alerts"
         const val CHANNEL_BILLING = "cmc_billing"
+        const val CHANNEL_SENSORS = "cmc_sensors"
         const val RENEWAL_WORK_NAME = "cmc_daily_renewal_check"
     }
 }

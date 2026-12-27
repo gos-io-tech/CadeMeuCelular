@@ -20,6 +20,12 @@ class BootAndBatteryReceiver : BroadcastReceiver() {
         val action = intent.action ?: return
         val appContext = context.applicationContext
         val prefs = CadePreferences(appContext)
+        if (action == Intent.ACTION_BOOT_COMPLETED &&
+            prefs.clapDetectorEnabled &&
+            ClapDetectorService.hasRecordAudioPermission(appContext)
+        ) {
+            runCatching { ClapDetectorService.start(appContext) }
+        }
         val repository = CadeRepository()
         val uid = repository.currentUid ?: return
 
