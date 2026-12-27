@@ -671,6 +671,31 @@
       }
     });
 
+    // Prefill do e-mail e atalho #recuperar vindos do E-mail "Kit de Resgate"
+    (() => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const prefillEmail = (params.get("email") || "").trim();
+        if (prefillEmail && $("loginEmail")) {
+          $("loginEmail").value = prefillEmail;
+        }
+        if (window.location.hash === "#recuperar") {
+          setTimeout(() => {
+            if ($("btnForgot")) {
+              $("btnForgot").focus();
+              showToast(
+                prefillEmail
+                  ? `Toque em "Esqueci minha senha" para enviar o link de recuperacao para ${prefillEmail}.`
+                  : "Digite seu e-mail e toque em 'Esqueci minha senha' para recuperar o acesso."
+              );
+            }
+          }, 300);
+        }
+      } catch {
+        // ignore URL parsing errors
+      }
+    })();
+
     $("btnLogout").addEventListener("click", () => signOut(auth));
 
     $("deviceSelect").addEventListener("change", (e) => {

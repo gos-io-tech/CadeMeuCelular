@@ -180,6 +180,33 @@ class CadeRepository {
         }
     }
 
+    /**
+     * Dispara o e-mail automatico "Kit de Resgate" (link do painel web + instrucoes +
+     * atalho de recuperacao de senha, sem jamais trafegar ou expor a senha em texto puro).
+     */
+    suspend fun sendWelcomeRescueEmail(
+        webPanelUrl: String,
+        displayName: String,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val idToken = auth.currentUser?.getIdToken(false)?.await()?.token ?: return@withContext false
+        val base = webPanelUrl.trim().trimEnd('/').ifBlank { "https://cademeucelular.vercel.app" }
+        val payload = JSONObject()
+            .put("displayName", displayName.trim().take(80))
+            .toString()
+        val req = Request.Builder()
+            .url("$base/api/welcome-email")
+            .addHeader("Authorization", "Bearer $idToken")
+            .post(payload.toRequestBody(jsonType))
+            .build()
+        runCatching {
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use false
+                val json = runCatching { JSONObject(resp.body?.string().orEmpty()) }.getOrNull()
+                json?.optBoolean("sent", false) ?: false
+            }
+        }.getOrDefault(false)
+    }
+
     /** Cria nova conta com e-mail/senha validos e provisiona 7 dias de teste gratis no Firestore. */
     suspend fun signUp(
         email: String,

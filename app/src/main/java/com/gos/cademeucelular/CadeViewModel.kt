@@ -340,6 +340,20 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
                     trialDays = _uiState.value.appConfig.trialDays,
                 )
                 onAuthenticated(profile)
+                val panelUrl = _uiState.value.appConfig.webPanelUrl
+                viewModelScope.launch {
+                    val emailSent = repository.sendWelcomeRescueEmail(
+                        webPanelUrl = panelUrl,
+                        displayName = profile.displayName,
+                    )
+                    if (emailSent) {
+                        _uiState.update {
+                            it.copy(
+                                statusMessage = "Conta criada! Enviamos seu Kit de Resgate (link do painel web) para ${profile.email}.",
+                            )
+                        }
+                    }
+                }
                 _uiState.update {
                     it.copy(statusMessage = "Conta criada! Voce ganhou ${_uiState.value.appConfig.trialDays} dias gratis de protecao.")
                 }

@@ -328,6 +328,34 @@ test("support ticket creation validation, protocol generation, and access verifi
   assert.equal("requesterContact" in pub, false);
 });
 
+const { buildRescueKitEmail, resolveEmailProvider } = require("../lib/mailer");
+
+test("buildRescueKitEmail includes rescue panel URL, email, #recuperar shortcut, and escapes HTML", () => {
+  const mail = buildRescueKitEmail({
+    displayName: "Eder <script>alert(1)</script>",
+    email: "Usuario@Exemplo.com",
+    panelUrl: "https://cademeucelular.vercel.app/",
+  });
+
+  assert.match(mail.subject, /Kit de Resgate/);
+  assert.equal(mail.loginLink, "https://cademeucelular.vercel.app/?email=usuario%40exemplo.com");
+  assert.equal(mail.resetLink, "https://cademeucelular.vercel.app/?email=usuario%40exemplo.com#recuperar");
+  assert.ok(mail.html.includes("https://cademeucelular.vercel.app/?email=usuario%40exemplo.com"));
+  assert.ok(mail.html.includes("#recuperar"));
+  assert.ok(mail.html.includes("&lt;script&gt;"));
+  assert.equal(mail.html.includes("<script>"), false);
+  assert.ok(mail.text.includes("usuario@exemplo.com"));
+});
+
+test("resolveEmailProvider prefers Resend, falls back to Gmail/SMTP, or returns none", () => {
+  assert.equal(resolveEmailProvider({}).type, "none");
+  assert.equal(resolveEmailProvider({ RESEND_API_KEY: "re_123" }).type, "resend");
+  const smtp = resolveEmailProvider({ SMTP_USER: "a@gmail.com", SMTP_PASS: "app-pass" });
+  assert.equal(smtp.type, "smtp");
+  assert.equal(smtp.host, "smtp.gmail.com");
+  assert.equal(smtp.port, 465);
+});
+
 const { isAllowedAdminEmail } = require("../lib/security");
 
 test("isAllowedAdminEmail and issueHubToken preserve Google profile metadata", () => {
