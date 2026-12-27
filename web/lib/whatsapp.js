@@ -8,6 +8,9 @@ const COMMAND_ALIASES = {
   sirene: { kind: "REMOTE", type: "RING_ALARM" },
   alarme: { kind: "REMOTE", type: "RING_ALARM" },
   ring: { kind: "REMOTE", type: "RING_ALARM" },
+  bip: { kind: "REMOTE", type: "RING_ALARM" },
+  bipar: { kind: "REMOTE", type: "RING_ALARM" },
+  apitar: { kind: "REMOTE", type: "RING_ALARM" },
 
   parar: { kind: "REMOTE", type: "STOP_ALARM" },
   silenciar: { kind: "REMOTE", type: "STOP_ALARM" },
@@ -124,19 +127,41 @@ function verifyMetaSignature(rawBodyBuffer, signatureHeader, appSecret) {
   return timingSafeEqualStr(receivedHex, expectedHex);
 }
 
+/** Valida formato simples de e-mail para acionamento a partir de qualquer celular de amigo. */
+function isValidEmailToken(token) {
+  const clean = String(token || "").trim().toLowerCase();
+  return clean.length >= 5 && clean.length <= 160 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean);
+}
+
 /**
  * Interpreta uma mensagem de texto recebida no WhatsApp.
  * Exemplos aceitos:
  *   - "ajuda"
  *   - "localizar 1234"
- *   - "tocar 1234 #2"
+ *   - "bip 1234" / "tocar 1234 #2"
+ *   - "bip amigo@email.com 1234" (de qualquer celular, mesmo nao cadastrado)
+ *   - "CadeMeuCelular_bip_1234" ou "CadeMeuCelular_bip_amigo@email.com_1234"
  *   - "mensagem 1234 Por favor devolva meu celular!"
  *   - "perdido 1234 Celular extraviado, recompensa!"
  */
 function parseWhatsAppCommand(rawText) {
-  const original = String(rawText || "").trim();
+  let original = String(rawText || "").trim();
   if (!original) {
     return { kind: "INVALID", reason: "EMPTY" };
+  }
+
+  // Suporta tambem formato compacto por palavra-chave:
+  // "CadeMeuCelular_bip_1234" ou "CadeMeuCelular_bip_usuario@email.com_1234"
+  const compactMatch = original.match(/^cademeucelular_([a-zA-ZÀ-ÿ]+)_(.+)$/i);
+  if (compactMatch) {
+    const compactVerb = compactMatch[1];
+    const compactRest = compactMatch[2].trim();
+    const withEmailAndPin = compactRest.match(/^([^\s@]+@[^\s@]+\.[^\s@]+)_(\d{4,8})(?:_(#\d+))?$/);
+    if (withEmailAndPin) {
+      original = `${compactVerb} ${withEmailAndPin[1]} ${withEmailAndPin[2]}${withEmailAndPin[3] ? ` ${withEmailAndPin[3]}` : ""}`;
+    } else if (/^\d{4,8}(?:_#\d+)?$/.test(compactRest)) {
+      original = `${compactVerb} ${compactRest.replace("_", " ")}`;
+    }
   }
 
   const parts = original.split(/\s+/).filter(Boolean);
@@ -153,11 +178,21 @@ function parseWhatsAppCommand(rawText) {
 
   let idx = 1;
   let deviceIndex = 1; // 1-based default (dispositivo visto mais recentemente)
+  let targetEmail = "";
 
-  // Aceita "#2" antes ou depois do PIN
-  if (idx < parts.length && /^#\d+$/.test(parts[idx])) {
-    deviceIndex = Math.max(1, Number(parts[idx].slice(1)));
-    idx += 1;
+  // Aceita "#2" ou e-mail antes do PIN (ex.: "bip meu@email.com 1234 #2" ou "status #2 1234")
+  while (idx < parts.length) {
+    if (/^#\d+$/.test(parts[idx])) {
+      deviceIndex = Math.max(1, Number(parts[idx].slice(1)));
+      idx += 1;
+      continue;
+    }
+    if (!targetEmail && isValidEmailToken(parts[idx])) {
+      targetEmail = parts[idx].trim().toLowerCase();
+      idx += 1;
+      continue;
+    }
+    break;
   }
 
   const pin = parts[idx] || "";
@@ -166,9 +201,19 @@ function parseWhatsAppCommand(rawText) {
   }
   idx += 1;
 
-  if (idx < parts.length && /^#\d+$/.test(parts[idx])) {
-    deviceIndex = Math.max(1, Number(parts[idx].slice(1)));
-    idx += 1;
+  // Aceita "#2" ou e-mail tambem logo apos o PIN
+  while (idx < parts.length) {
+    if (/^#\d+$/.test(parts[idx])) {
+      deviceIndex = Math.max(1, Number(parts[idx].slice(1)));
+      idx += 1;
+      continue;
+    }
+    if (!targetEmail && isValidEmailToken(parts[idx])) {
+      targetEmail = parts[idx].trim().toLowerCase();
+      idx += 1;
+      continue;
+    }
+    break;
   }
 
   const payloadMessage = parts.slice(idx).join(" ").trim().slice(0, 300);
@@ -181,6 +226,7 @@ function parseWhatsAppCommand(rawText) {
     type: def.type || null,
     pin,
     deviceIndex,
+    targetEmail,
     payloadMessage,
   };
 }
@@ -189,10 +235,10 @@ function buildHelpMessage() {
   return [
     "🛡️ *CadeMeuCelular — Comandos via WhatsApp*",
     "",
-    "Envie o comando seguido do seu *PIN* (ex.: `localizar 1234`):",
-    "• *localizar PIN* — Captura GPS agora",
-    "• *tocar PIN* — Dispara sirene no volume maximo",
+    "Do celular de um numero autorizado, envie comando + *PIN* (ex.: `bip 1234`):",
+    "• *bip PIN* ou *tocar PIN* — Dispara sirene no volume maximo",
     "• *parar PIN* — Silencia a sirene",
+    "• *localizar PIN* — Captura GPS agora",
     "• *bloquear PIN* — Bloqueia a tela imediatamente",
     "• *perdido PIN [msg]* — Ativa Modo Perdido (GPS a cada 30s)",
     "• *achei PIN* — Desativa Modo Perdido e sirene",
@@ -200,7 +246,10 @@ function buildHelpMessage() {
     "• *status PIN* — Mostra bateria e ultima localizacao",
     "• *dispositivos PIN* — Lista seus aparelhos (#1, #2...)",
     "",
-    "Tem mais de 1 celular? Informe o numero do aparelho: `tocar 1234 #2`",
+    "📲 *Usando o celular de um amigo nao cadastrado?*",
+    "Informe tambem o seu e-mail da conta: `bip seu@email.com 1234` ou `CadeMeuCelular_bip_seu@email.com_1234`",
+    "",
+    "Tem mais de 1 celular? Informe o numero do aparelho: `bip 1234 #2`",
   ].join("\n");
 }
 

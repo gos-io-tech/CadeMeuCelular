@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const {
   ALLOWED_COMMANDS,
   sendJson,
@@ -210,57 +211,114 @@ async function handleIncomingMessage(db, admin, msg) {
     return;
   }
 
-  // Protecao contra forca bruta de PIN
+  // Protecao contra forca bruta de PIN (por remetente e tambem por e-mail alvo)
+  const emailRateKey = parsed.targetEmail
+    ? `email_${crypto.createHash("sha256").update(parsed.targetEmail, "utf8").digest("hex").slice(0, 32)}`
+    : "";
+
   const rate = await checkRateLimit(db, sender);
-  if (rate.locked) {
+  const emailRate = emailRateKey ? await checkRateLimit(db, emailRateKey) : { locked: false, remainingMinutes: 0 };
+  if (rate.locked || emailRate.locked) {
+    const waitMin = Math.max(rate.remainingMinutes || 0, emailRate.remainingMinutes || 0, 1);
     await sendWhatsAppText(
       sender,
-      `🔒 Muitas tentativas de PIN incorretas. Aguarde ${rate.remainingMinutes} min para tentar novamente.`,
+      `🔒 Muitas tentativas de PIN incorretas. Aguarde ${waitMin} min para tentar novamente.`,
     );
     return;
   }
 
-  // Localiza contas vinculadas a este numero (considerando 9o digito no Brasil)
-  const variants = expandBrazilPhoneVariants(sender);
-  const usersSnap = await db
-    .collection("users")
-    .where("whatsappPhones", "array-contains-any", variants)
-    .limit(5)
-    .get();
+  let matchedUser = null;
 
-  const enabledUsers = usersSnap.docs
-    .map((doc) => ({ uid: doc.id, data: doc.data() || {} }))
-    .filter((u) => u.data.whatsappEnabled === true && typeof u.data.whatsappPinHash === "string" && u.data.whatsappPinHash.length === 64);
+  if (parsed.targetEmail) {
+    // Acionamento universal a partir do celular de qualquer amigo usando e-mail + PIN
+    let candidateUser = null;
+    try {
+      const authUser = await admin.auth().getUserByEmail(parsed.targetEmail);
+      if (authUser && authUser.uid) {
+        const userSnap = await db.collection("users").doc(authUser.uid).get();
+        if (userSnap.exists) {
+          candidateUser = { uid: authUser.uid, data: userSnap.data() || {} };
+        }
+      }
+    } catch {
+      // Nao expoe se o e-mail existe ou nao (anti-enumeracao)
+      candidateUser = null;
+    }
 
-  if (enabledUsers.length === 0) {
-    await sendWhatsAppText(
-      sender,
-      [
-        "🛡️ Este numero nao esta autorizado em nenhuma conta do *CadeMeuCelular*.",
-        "",
-        "Para ativar comandos remotos: abra o app *CadeMeuCelular* -> *Cofre B.O.* -> *Comandos por WhatsApp*, cadastre este numero e defina um PIN.",
-        "",
-        "🎧 Precisa de suporte para CaronaPaga, CadeMeuCelular ou outros apps GOS?",
-        `👉 ${supportBaseUrl}`,
-      ].join("\n"),
-    );
-    return;
-  }
+    if (
+      candidateUser &&
+      candidateUser.data.whatsappEnabled === true &&
+      typeof candidateUser.data.whatsappPinHash === "string" &&
+      candidateUser.data.whatsappPinHash.length === 64 &&
+      verifyWhatsAppPin(candidateUser.uid, parsed.pin, candidateUser.data.whatsappPinHash)
+    ) {
+      matchedUser = candidateUser;
+    } else {
+      const failSender = await recordFailedPin(db, admin, sender);
+      const failEmail = await recordFailedPin(db, admin, emailRateKey);
+      const lockedNow = failSender.isLockedNow || failEmail.isLockedNow;
+      const remaining = Math.max(
+        0,
+        MAX_FAILED_PIN_ATTEMPTS - Math.max(failSender.attempts, failEmail.attempts),
+      );
+      await sendWhatsAppText(
+        sender,
+        lockedNow
+          ? "🔒 E-mail ou PIN incorreto. Acesso temporariamente bloqueado por 15 minutos por seguranca."
+          : `❌ E-mail ou PIN incorreto (ou comandos por WhatsApp desativados nesta conta). Tentativas restantes: ${remaining}.`,
+      );
+      return;
+    }
+  } else {
+    // Localiza contas vinculadas a este numero autorizado (considerando 9o digito no Brasil)
+    const variants = expandBrazilPhoneVariants(sender);
+    const usersSnap = await db
+      .collection("users")
+      .where("whatsappPhones", "array-contains-any", variants)
+      .limit(5)
+      .get();
 
-  const matchedUser = enabledUsers.find((u) => verifyWhatsAppPin(u.uid, parsed.pin, u.data.whatsappPinHash));
-  if (!matchedUser) {
-    const fail = await recordFailedPin(db, admin, sender);
-    const remaining = Math.max(0, MAX_FAILED_PIN_ATTEMPTS - fail.attempts);
-    await sendWhatsAppText(
-      sender,
-      fail.isLockedNow
-        ? "🔒 PIN incorreto. Acesso temporariamente bloqueado por 15 minutos por seguranca."
-        : `❌ PIN incorreto. Tentativas restantes antes do bloqueio temporario: ${remaining}.`,
-    );
-    return;
+    const enabledUsers = usersSnap.docs
+      .map((doc) => ({ uid: doc.id, data: doc.data() || {} }))
+      .filter((u) => u.data.whatsappEnabled === true && typeof u.data.whatsappPinHash === "string" && u.data.whatsappPinHash.length === 64);
+
+    if (enabledUsers.length === 0) {
+      await sendWhatsAppText(
+        sender,
+        [
+          "🛡️ Este numero nao esta na lista de contatos autorizados do *CadeMeuCelular*.",
+          "",
+          "📲 *Esta usando o celular de um amigo?*",
+          "Envie o comando com o seu e-mail da conta + PIN:",
+          "Ex.: `bip seu@email.com 1234` ou `localizar seu@email.com 1234`",
+          "",
+          "Para autorizar este numero sem precisar digitar e-mail: abra o app *CadeMeuCelular* -> *Cofre B.O.* -> *Comandos por WhatsApp*.",
+          "",
+          "🎧 Precisa de suporte para CaronaPaga, CadeMeuCelular ou outros apps GOS?",
+          `👉 ${supportBaseUrl}`,
+        ].join("\n"),
+      );
+      return;
+    }
+
+    matchedUser = enabledUsers.find((u) => verifyWhatsAppPin(u.uid, parsed.pin, u.data.whatsappPinHash)) || null;
+    if (!matchedUser) {
+      const fail = await recordFailedPin(db, admin, sender);
+      const remaining = Math.max(0, MAX_FAILED_PIN_ATTEMPTS - fail.attempts);
+      await sendWhatsAppText(
+        sender,
+        fail.isLockedNow
+          ? "🔒 PIN incorreto. Acesso temporariamente bloqueado por 15 minutos por seguranca."
+          : `❌ PIN incorreto. Tentativas restantes antes do bloqueio temporario: ${remaining}.`,
+      );
+      return;
+    }
   }
 
   await clearRateLimit(db, sender);
+  if (emailRateKey) {
+    await clearRateLimit(db, emailRateKey);
+  }
 
   const { uid, data: userData } = matchedUser;
   const userRef = db.collection("users").doc(uid);

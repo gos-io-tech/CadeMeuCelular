@@ -123,7 +123,7 @@ test("verifyMetaSignature validates X-Hub-Signature-256 HMAC", () => {
   assert.equal(verifyMetaSignature(body, "sha256=deadbeef", secret), false);
 });
 
-test("parseWhatsAppCommand parses PT-BR commands, aliases, device index and message payloads", () => {
+test("parseWhatsAppCommand parses PT-BR commands, aliases, email+PIN, compact keywords and message payloads", () => {
   assert.deepEqual(parseWhatsAppCommand("Ajuda"), { kind: "HELP" });
   assert.deepEqual(parseWhatsAppCommand("olá"), { kind: "HELP" });
 
@@ -132,6 +132,7 @@ test("parseWhatsAppCommand parses PT-BR commands, aliases, device index and mess
     type: "LOCATE_NOW",
     pin: "4829",
     deviceIndex: 1,
+    targetEmail: "",
     payloadMessage: "",
   });
 
@@ -140,14 +141,52 @@ test("parseWhatsAppCommand parses PT-BR commands, aliases, device index and mess
     type: "RING_ALARM",
     pin: "4829",
     deviceIndex: 2,
+    targetEmail: "",
     payloadMessage: "",
   });
 
-  assert.deepEqual(parseWhatsAppCommand("mensagem 4829 Por favor ligue para devolver!"), {
+  assert.deepEqual(parseWhatsAppCommand("bip Eder.Godoi@gmail.com 4829 #2"), {
+    kind: "REMOTE",
+    type: "RING_ALARM",
+    pin: "4829",
+    deviceIndex: 2,
+    targetEmail: "eder.godoi@gmail.com",
+    payloadMessage: "",
+  });
+
+  assert.deepEqual(parseWhatsAppCommand("bipar 4829"), {
+    kind: "REMOTE",
+    type: "RING_ALARM",
+    pin: "4829",
+    deviceIndex: 1,
+    targetEmail: "",
+    payloadMessage: "",
+  });
+
+  assert.deepEqual(parseWhatsAppCommand("CadeMeuCelular_bip_4829"), {
+    kind: "REMOTE",
+    type: "RING_ALARM",
+    pin: "4829",
+    deviceIndex: 1,
+    targetEmail: "",
+    payloadMessage: "",
+  });
+
+  assert.deepEqual(parseWhatsAppCommand("CadeMeuCelular_bip_user_test@gmail.com_4829"), {
+    kind: "REMOTE",
+    type: "RING_ALARM",
+    pin: "4829",
+    deviceIndex: 1,
+    targetEmail: "user_test@gmail.com",
+    payloadMessage: "",
+  });
+
+  assert.deepEqual(parseWhatsAppCommand("mensagem user@gmail.com 4829 Por favor ligue para devolver!"), {
     kind: "REMOTE",
     type: "SHOW_MESSAGE",
     pin: "4829",
     deviceIndex: 1,
+    targetEmail: "user@gmail.com",
     payloadMessage: "Por favor ligue para devolver!",
   });
 
@@ -156,6 +195,7 @@ test("parseWhatsAppCommand parses PT-BR commands, aliases, device index and mess
     type: null,
     pin: "4829",
     deviceIndex: 3,
+    targetEmail: "",
     payloadMessage: "",
   });
 
