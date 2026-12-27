@@ -7,17 +7,34 @@ rules_version = '2';
 // Collection: config
 // Document ID: app
 // Fields:
+//   - pass24hPriceBrl: number (optional, 1..500) - Preco da Acao Unica 24h em BRL
 //   - annualPriceBrl: number (required, 1..1000) - Preco da anuidade individual em BRL
 //   - familyPriceBrl: number (required, 1..2000) - Preco da anuidade familia em BRL
+//   - familyMaxAccounts: int (optional, 1..10) - Limite de contas no plano familiar
 //   - trialDays: int (required, 0..30) - Dias de teste gratis para novos cadastros
+//   - pixKey: string (optional, 0..140) - Chave Pix fallback para BR Code direto
+//   - pixMerchantName: string (optional, 0..60) - Nome do recebedor Pix
+//   - pixMerchantCity: string (optional, 0..60) - Cidade do recebedor Pix
 //   - playProductIdAnnual: string (required, 3..80) - SKU Google Play anual
 //   - playProductIdFamily: string (required, 3..80) - SKU Google Play familia
 //   - minVersionCode: int (required, 1..99999) - Versao minima suportada
 //   - latestVersionName: string (required, 1..30) - Nome da versao mais recente
+//   - apkDownloadUrl: string (optional, "" ou URL HTTPS <=300) - Fallback de URL de APK
 //   - webPanelUrl: string (required, valid URL, <=200) - URL da pagina web PWA
 //   - supportWhatsApp: string (optional, <=40) - Contato de suporte
 //   - botWhatsApp: string (optional, <=40) - Numero oficial do Bot WhatsApp Cloud API
 //   - updatedAt: timestamp (required) - Ultima atualizacao administrativa
+//
+// Collection: config
+// Document ID: release
+// Fields:
+//   - latestVersionCode: int (required, 1..999999) - versionCode do APK mais recente
+//   - latestVersionName: string (required, 1..30) - versionName do APK mais recente
+//   - apkUrl: string (required, "" ou URL HTTPS <=300) - Link direto do APK assinado
+//   - releaseNotes: string (optional, 0..1000) - Novidades da versao
+//   - mandatory: bool (optional) - Se a atualizacao e obrigatoria
+//   - updatedAt: timestamp (required) - Data da publicacao
+//   - updatedBy: string (optional, 0..120) - Autor administrativo
 //
 // Collection: users
 // Document ID: {uid} (Firebase Auth UID)
@@ -31,7 +48,10 @@ rules_version = '2';
 //   - whatsappPhones: list<string> (optional, <=3, cada item 10..15 digitos)
 //   - whatsappPinHash: string (optional, "" ou SHA-256 hex de 64 chars)
 //   - subscriptionStatus: string (required, enum ['trial','active','expired'], client-immutable)
-//   - planType: string (required, enum ['trial','individual','family'], client-immutable)
+//   - planType: string (required, enum ['trial','pass_24h','annual','individual','family'], client-immutable)
+//   - maxAccounts: int (optional, 1..10, client-immutable)
+//   - lastPaymentId: string (optional, 0..120, client-immutable)
+//   - lastPaymentProvider: string (optional, enum ['', 'pix', 'mercadopago', 'google_play', 'admin'], client-immutable)
 //   - trialEndsAt: timestamp (required, immutable, <= request.time + 8d on create)
 //   - paidUntil: timestamp or null (required, null on client create, client-immutable)
 //   - createdAt: timestamp (required, immutable)
@@ -137,11 +157,17 @@ service cloud.firestore {
     // Domain Validators
     // ===============================================================
 
+    function isValidHttpsOrEmptyUrl(url) {
+      return url is string
+        && (url == '' || (url.size() <= 300 && url.matches('^https://.*')));
+    }
+
     function isValidAppConfig(data) {
       return data.keys().hasOnly([
-          'annualPriceBrl', 'familyPriceBrl', 'trialDays',
+          'pass24hPriceBrl', 'annualPriceBrl', 'familyPriceBrl', 'familyMaxAccounts',
+          'trialDays', 'pixKey', 'pixMerchantName', 'pixMerchantCity',
           'playProductIdAnnual', 'playProductIdFamily',
-          'minVersionCode', 'latestVersionName',
+          'minVersionCode', 'latestVersionName', 'apkDownloadUrl',
           'webPanelUrl', 'supportWhatsApp', 'botWhatsApp', 'updatedAt', 'updatedBy'
         ])
         && data.keys().hasAll([
@@ -149,16 +175,39 @@ service cloud.firestore {
           'playProductIdAnnual', 'playProductIdFamily',
           'minVersionCode', 'latestVersionName', 'webPanelUrl', 'updatedAt'
         ])
+        && (!('pass24hPriceBrl' in data) || (data.pass24hPriceBrl is number && data.pass24hPriceBrl >= 1 && data.pass24hPriceBrl <= 500))
         && data.annualPriceBrl is number && data.annualPriceBrl >= 1 && data.annualPriceBrl <= 1000
         && data.familyPriceBrl is number && data.familyPriceBrl >= 1 && data.familyPriceBrl <= 2000
+        && (!('familyMaxAccounts' in data) || (data.familyMaxAccounts is int && data.familyMaxAccounts >= 1 && data.familyMaxAccounts <= 10))
         && data.trialDays is int && data.trialDays >= 0 && data.trialDays <= 30
+        && (!('pixKey' in data) || isStringBetween(data.pixKey, 0, 140))
+        && (!('pixMerchantName' in data) || isStringBetween(data.pixMerchantName, 0, 60))
+        && (!('pixMerchantCity' in data) || isStringBetween(data.pixMerchantCity, 0, 60))
         && isStringBetween(data.playProductIdAnnual, 3, 80)
         && isStringBetween(data.playProductIdFamily, 3, 80)
         && data.minVersionCode is int && data.minVersionCode >= 1 && data.minVersionCode <= 99999
         && isStringBetween(data.latestVersionName, 1, 30)
+        && (!('apkDownloadUrl' in data) || isValidHttpsOrEmptyUrl(data.apkDownloadUrl))
         && isValidUrl(data.webPanelUrl)
         && (!('supportWhatsApp' in data) || isStringBetween(data.supportWhatsApp, 0, 40))
         && (!('botWhatsApp' in data) || isStringBetween(data.botWhatsApp, 0, 40))
+        && (!('updatedBy' in data) || isStringBetween(data.updatedBy, 0, 120))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReleaseConfig(data) {
+      return data.keys().hasOnly([
+          'latestVersionCode', 'latestVersionName', 'apkUrl',
+          'releaseNotes', 'mandatory', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasAll([
+          'latestVersionCode', 'latestVersionName', 'apkUrl', 'updatedAt'
+        ])
+        && data.latestVersionCode is int && data.latestVersionCode >= 1 && data.latestVersionCode <= 999999
+        && isStringBetween(data.latestVersionName, 1, 30)
+        && isValidHttpsOrEmptyUrl(data.apkUrl)
+        && (!('releaseNotes' in data) || isStringBetween(data.releaseNotes, 0, 1000))
+        && (!('mandatory' in data) || data.mandatory is bool)
         && (!('updatedBy' in data) || isStringBetween(data.updatedBy, 0, 120))
         && data.updatedAt is timestamp;
     }
@@ -176,6 +225,7 @@ service cloud.firestore {
           'trustedContactName', 'trustedContactPhone',
           'whatsappEnabled', 'whatsappPhones', 'whatsappPinHash',
           'subscriptionStatus', 'planType',
+          'maxAccounts', 'lastPaymentId', 'lastPaymentProvider',
           'trialEndsAt', 'paidUntil',
           'createdAt', 'updatedAt'
         ])
@@ -198,7 +248,10 @@ service cloud.firestore {
             || ('whatsappPhones' in data && data.whatsappPhones.size() >= 1
                 && 'whatsappPinHash' in data && data.whatsappPinHash.size() == 64))
         && data.subscriptionStatus in ['trial', 'active', 'expired']
-        && data.planType in ['trial', 'annual', 'individual', 'family']
+        && data.planType in ['trial', 'pass_24h', 'annual', 'individual', 'family']
+        && (!('maxAccounts' in data) || (data.maxAccounts is int && data.maxAccounts >= 1 && data.maxAccounts <= 10))
+        && (!('lastPaymentId' in data) || isStringBetween(data.lastPaymentId, 0, 120))
+        && (!('lastPaymentProvider' in data) || data.lastPaymentProvider in ['', 'pix', 'mercadopago', 'google_play', 'admin'])
         && data.trialEndsAt is timestamp
         && isTimestampOrNull(data.paidUntil)
         && data.createdAt is timestamp
@@ -210,6 +263,9 @@ service cloud.firestore {
         && data.subscriptionStatus == 'trial'
         && data.planType == 'trial'
         && data.paidUntil == null
+        && !('maxAccounts' in data)
+        && !('lastPaymentId' in data)
+        && !('lastPaymentProvider' in data)
         && data.trialEndsAt <= request.time + duration.value(8, 'd')
         && data.createdAt <= request.time + duration.value(5, 'm');
     }
@@ -221,7 +277,8 @@ service cloud.firestore {
         && data.subscriptionStatus == prev.subscriptionStatus
         && data.planType == prev.planType
         && data.trialEndsAt == prev.trialEndsAt
-        && data.paidUntil == prev.paidUntil;
+        && data.paidUntil == prev.paidUntil
+        && !data.diff(prev).affectedKeys().hasAny(['maxAccounts', 'lastPaymentId', 'lastPaymentProvider']);
     }
 
     function isValidUserAdminUpdate(userId, data, prev) {
@@ -373,6 +430,14 @@ service cloud.firestore {
       allow get: if true;
       allow list: if false;
       allow create, update: if isAdmin() && isValidAppConfig(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /config/release {
+      // Metadados publicos da ultima versao do APK assinado para auto-atualizacao
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidReleaseConfig(request.resource.data);
       allow delete: if false;
     }
 
