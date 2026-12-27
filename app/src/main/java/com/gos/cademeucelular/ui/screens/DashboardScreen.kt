@@ -30,6 +30,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -74,6 +75,7 @@ fun DashboardScreen(
     onToggleLostMode: () -> Unit,
     onOpenWebPanel: () -> Unit,
     onOpenSubscription: () -> Unit,
+    onInstallApkUpdate: () -> Unit,
 ) {
     val isLostMode = state.device?.isLostMode == true
     val isExpired = state.access.isExpired
@@ -93,10 +95,9 @@ fun DashboardScreen(
     }
 
     val heroSubtitle = when {
-        isExpired -> "Renove sua anuidade para reativar rastreio, sirene e bloqueio remoto."
+        isExpired -> "Renove agora para reativar rastreio, sirene, limpeza e bloqueio remoto."
         isLostMode -> "Enviando coordenadas GPS a cada 30 segundos sempre que houver movimento."
-        state.access.isTrial -> "Teste gratis ativo • ${state.access.daysRemaining} dia(s) restante(s)"
-        else -> "Assinatura anual ativa • ${state.access.daysRemaining} dia(s) restante(s)"
+        else -> "${state.access.planDisplayName} • ${state.access.formatValidityHeadline()}"
     }
 
     Column(
@@ -106,7 +107,50 @@ fun DashboardScreen(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Card principal de status
+        // Banner de Auto-Atualizacao Direta de APK (/config/release)
+        if (state.apkUpdate.hasUpdate) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = CyanAccent.copy(alpha = 0.16f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Nova versao disponivel: v${state.apkUpdate.latestVersionName}",
+                        color = CyanAccent,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 14.sp,
+                    )
+                    if (state.apkUpdate.releaseNotes.isNotBlank()) {
+                        Text(state.apkUpdate.releaseNotes, color = TextPrimary, fontSize = 12.sp, lineHeight = 16.sp)
+                    }
+                    val progress = state.apkDownloadProgress
+                    if (progress != null) {
+                        LinearProgressIndicator(
+                            progress = { progress / 100f },
+                            color = CyanAccent,
+                            trackColor = BgCard,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text("Baixando APK oficial... $progress%", color = TextSecondary, fontSize = 11.sp)
+                    } else {
+                        Button(
+                            onClick = onInstallApkUpdate,
+                            colors = ButtonDefaults.buttonColors(containerColor = CyanAccent, contentColor = Color(0xFF042F2E)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Baixar e Atualizar Agora", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Card principal de status + validade explicita da licenca e dos 3 planos
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = heroAccent.copy(alpha = 0.14f),
@@ -132,6 +176,48 @@ fun DashboardScreen(
                     }
                 }
 
+                // Quadro explicito de validade (destaque para validade de 24h na Acao Unica e prazos dos 3 planos)
+                val cfg = state.appConfig
+                val ptBr = Locale("pt", "BR")
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = BgCard.copy(alpha = 0.85f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "Licenca: ${state.access.planDisplayName}",
+                                color = if (state.access.isPass24h) AmberWarn else heroAccent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                            TextButton(onClick = onOpenSubscription) {
+                                Text("Planos Pix", color = CyanAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Text(
+                            text = state.access.formatValidityHeadline(),
+                            color = TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "Planos Pix: Acao Unica ${String.format(ptBr, "R$ %.0f", cfg.pass24hPriceBrl)} (VALIDADE 24h — ideal p/ limpeza ou uso pontual) • Individual ${String.format(ptBr, "R$ %.0f", cfg.annualPriceBrl)}/ano • Familiar ${String.format(ptBr, "R$ %.0f", cfg.familyPriceBrl)}/ano (${cfg.familyMaxAccounts} contas).",
+                            color = TextSecondary,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                        )
+                    }
+                }
+
                 if (isExpired) {
                     Button(
                         onClick = onOpenSubscription,
@@ -139,7 +225,7 @@ fun DashboardScreen(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Renovar Protecao Agora", fontWeight = FontWeight.Bold)
+                        Text("Escolher Plano Pix (A partir de R$ 20 / 24h)", fontWeight = FontWeight.Bold)
                     }
                 } else {
                     Row(

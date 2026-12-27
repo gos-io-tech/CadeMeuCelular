@@ -173,4 +173,88 @@ class CadeDomainTest {
         assertFalse(detector.feedWindow(maxAbs = 20000.0, rms = 6000.0, nowMs = 1350L))
         assertFalse(detector.feedWindow(maxAbs = 700.0, rms = 400.0, nowMs = 1410L))
     }
+
+    @Test
+    fun evaluate_pass24hAndFamilyPlans_reportExplicitValidityAndHours() {
+        val now = 1_750_000_000_000L
+        val passProfile = UserProfile(
+            uid = "u24",
+            subscriptionStatus = "active",
+            planType = "pass_24h",
+            paidUntilMs = now + TimeUnit.HOURS.toMillis(18) + TimeUnit.MINUTES.toMillis(30),
+        )
+        val passState = SubscriptionAccessState.evaluate(passProfile, nowMs = now)
+        assertTrue(passState.hasActiveProtection)
+        assertTrue(passState.isPass24h)
+        assertFalse(passState.isFamily)
+        assertEquals(18L, passState.hoursRemaining)
+        assertTrue(passState.planDisplayName.contains("24h"))
+
+        val famProfile = UserProfile(
+            uid = "ufam",
+            subscriptionStatus = "active",
+            planType = "family",
+            paidUntilMs = now + TimeUnit.DAYS.toMillis(365),
+        )
+        val famState = SubscriptionAccessState.evaluate(famProfile, nowMs = now)
+        assertTrue(famState.isFamily)
+        assertFalse(famState.isPass24h)
+        assertTrue(famState.planDisplayName.contains("3 contas"))
+    }
+
+    @Test
+    fun pixBrCodeGenerator_buildsValidEmvPayloadWithCrc16() {
+        val code = com.gos.cademeucelular.data.PixBrCodeGenerator.generate(
+            pixKey = "eder.godoi@gmail.com",
+            merchantName = "GOS Apps",
+            merchantCity = "Passos",
+            amountBrl = 20.0,
+            txId = "CMC24H01",
+        )
+        assertTrue(code.startsWith("000201"))
+        assertTrue(code.contains("br.gov.bcb.pix"))
+        assertTrue(code.contains("540520.00"))
+        assertTrue(code.contains("6304"))
+        val body = code.dropLast(4)
+        val crcHex = code.takeLast(4)
+        val expected = "%04X".format(com.gos.cademeucelular.data.PixBrCodeGenerator.crc16Ccitt(body.toByteArray()))
+        assertEquals(expected, crcHex)
+    }
+
+    @Test
+    fun deviceHealthAnalyzer_computesAccurateScoreForHealthyAndDegradedPhones() {
+        val healthy = com.gos.cademeucelular.data.DeviceHealthAnalyzer.computeScore(
+            storageUsedPercent = 45,
+            ramUsedPercent = 55,
+            batteryTempC = 31.0,
+            batteryHealthOk = true,
+            securityPatchAgeMonths = 2,
+            sdkInt = 35,
+        )
+        assertTrue(healthy.first >= 90)
+
+        val degraded = com.gos.cademeucelular.data.DeviceHealthAnalyzer.computeScore(
+            storageUsedPercent = 95,
+            ramUsedPercent = 92,
+            batteryTempC = 44.5,
+            batteryHealthOk = false,
+            securityPatchAgeMonths = 30,
+            sdkInt = 28,
+        )
+        assertTrue(degraded.first <= 25)
+    }
+
+    @Test
+    fun linkPhishingScanner_flagsScamsAndAllowsOfficialBankDomains() {
+        val scam = com.gos.cademeucelular.data.LinkPhishingScanner.analyze(
+            "Urgente! Sua encomenda foi taxada, pague o Pix em https://correios-taxa-pix.xyz/pagar",
+        )
+        assertEquals(com.gos.cademeucelular.data.LinkRiskLevel.DANGER, scam?.riskLevel)
+
+        val apkLink = com.gos.cademeucelular.data.LinkPhishingScanner.analyze("http://192.168.1.10/atualizacao-banco.apk")
+        assertEquals(com.gos.cademeucelular.data.LinkRiskLevel.DANGER, apkLink?.riskLevel)
+
+        val safe = com.gos.cademeucelular.data.LinkPhishingScanner.analyze("https://nubank.com.br")
+        assertEquals(com.gos.cademeucelular.data.LinkRiskLevel.SAFE, safe?.riskLevel)
+    }
 }

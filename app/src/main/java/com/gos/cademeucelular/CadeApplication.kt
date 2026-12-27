@@ -8,6 +8,7 @@ import android.media.RingtoneManager
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.gos.cademeucelular.service.BatteryGuardMonitor
 import com.gos.cademeucelular.service.RenewalReminderWorker
 import java.util.concurrent.TimeUnit
 
@@ -18,6 +19,7 @@ class CadeApplication : Application() {
         super.onCreate()
         createNotificationChannels()
         scheduleDailyRenewalCheck()
+        BatteryGuardMonitor.register(this)
     }
 
     private fun createNotificationChannels() {

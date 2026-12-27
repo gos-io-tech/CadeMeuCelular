@@ -44,20 +44,140 @@ class CadeRepository {
     suspend fun fetchAppConfig(): AppConfig {
         return runCatching {
             val doc = db.collection("config").document("app").get().await()
-            if (!doc.exists()) return AppConfig()
+            val releaseDoc = runCatching {
+                db.collection("config").document("release").get().await()
+            }.getOrNull()
+
+            val latestCodeFromRelease = releaseDoc?.getLong("latestVersionCode")?.toInt()
+                ?: releaseDoc?.getLong("versionCode")?.toInt()
+                ?: 1
+            val latestNameFromRelease = releaseDoc?.getString("latestVersionName")
+                ?: releaseDoc?.getString("versionName")
+                ?: doc.getString("latestVersionName").orEmpty().ifBlank { "1.0.0" }
+            val apkUrlFromRelease = releaseDoc?.getString("apkUrl")
+                ?: releaseDoc?.getString("downloadUrl")
+                ?: doc.getString("apkDownloadUrl").orEmpty()
+            val releaseNotes = releaseDoc?.getString("releaseNotes")
+                ?: releaseDoc?.getString("notes")
+                ?: ""
+            val mandatory = releaseDoc?.getBoolean("mandatory") ?: false
+
             AppConfig(
-                annualPriceBrl = doc.getDouble("annualPriceBrl") ?: 49.90,
-                familyPriceBrl = doc.getDouble("familyPriceBrl") ?: 89.90,
+                pass24hPriceBrl = doc.getDouble("pass24hPriceBrl") ?: 20.0,
+                annualPriceBrl = doc.getDouble("annualPriceBrl") ?: 50.0,
+                familyPriceBrl = doc.getDouble("familyPriceBrl") ?: 70.0,
+                familyMaxAccounts = (doc.getLong("familyMaxAccounts") ?: 3L).toInt(),
                 trialDays = (doc.getLong("trialDays") ?: 7L).toInt(),
-                playProductIdAnnual = doc.getString("playProductIdAnnual").orEmpty().ifBlank { "cmc_annual_4990" },
-                playProductIdFamily = doc.getString("playProductIdFamily").orEmpty().ifBlank { "cmc_family_8990" },
+                pixKey = doc.getString("pixKey").orEmpty(),
+                pixMerchantName = doc.getString("pixMerchantName").orEmpty().ifBlank { "GOS APPS" },
+                pixMerchantCity = doc.getString("pixMerchantCity").orEmpty().ifBlank { "PASSOS" },
+                playProductIdAnnual = doc.getString("playProductIdAnnual").orEmpty().ifBlank { "cmc_annual_5000" },
+                playProductIdFamily = doc.getString("playProductIdFamily").orEmpty().ifBlank { "cmc_family_7000" },
                 minVersionCode = (doc.getLong("minVersionCode") ?: 1L).toInt(),
-                latestVersionName = doc.getString("latestVersionName").orEmpty().ifBlank { "1.0.0" },
+                latestVersionCode = latestCodeFromRelease,
+                latestVersionName = latestNameFromRelease,
+                apkDownloadUrl = apkUrlFromRelease,
+                releaseNotes = releaseNotes,
+                mandatoryUpdate = mandatory,
                 webPanelUrl = doc.getString("webPanelUrl").orEmpty().ifBlank { "https://cademeucelular.vercel.app" },
                 supportWhatsApp = doc.getString("supportWhatsApp").orEmpty(),
                 botWhatsApp = doc.getString("botWhatsApp").orEmpty(),
             )
         }.getOrDefault(AppConfig())
+    }
+
+    /** Gera cobranca Pix / Mercado Pago direta (sem taxa da Play Store) para os 3 planos. */
+    suspend fun createPixCharge(
+        webPanelUrl: String,
+        planTier: PlanTier,
+        config: AppConfig,
+    ): PixChargeResult = withContext(Dispatchers.IO) {
+        val idToken = auth.currentUser?.getIdToken(false)?.await()?.token
+            ?: error("Sessao expirada. Faca login novamente.")
+
+        val base = webPanelUrl.trim().trimEnd('/').ifBlank { "https://cademeucelular.vercel.app" }
+        val payload = JSONObject().put("planId", planTier.wireId).toString()
+        val req = Request.Builder()
+            .url("$base/api/billing/pix?action=create")
+            .addHeader("Authorization", "Bearer $idToken")
+            .post(payload.toRequestBody(jsonType))
+            .build()
+
+        runCatching {
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val json = runCatching { JSONObject(raw) }.getOrNull()
+                if (!resp.isSuccessful || json == null) {
+                    error(json?.optString("error").orEmpty().ifBlank { "Erro HTTP ${resp.code} ao gerar Pix." })
+                }
+                PixChargeResult(
+                    paymentId = json.optString("paymentId"),
+                    planTier = planTier,
+                    amountBrl = json.optDouble("amountBrl", planTier.defaultPriceBrl),
+                    validityLabel = json.optString("validityLabel", planTier.validityBadge),
+                    qrCode = json.optString("qrCode"),
+                    ticketUrl = json.optString("ticketUrl"),
+                    provider = json.optString("provider", "mercadopago"),
+                    status = json.optString("status", "pending"),
+                    message = json.optString("message"),
+                )
+            }
+        }.getOrElse { err ->
+            // Fallback offline caso o servidor esteja inacessivel mas haja chave Pix no config/app
+            if (config.pixKey.isNotBlank()) {
+                val amount = when (planTier) {
+                    PlanTier.PASS_24H -> config.pass24hPriceBrl
+                    PlanTier.INDIVIDUAL -> config.annualPriceBrl
+                    PlanTier.FAMILY -> config.familyPriceBrl
+                }
+                val code = PixBrCodeGenerator.generate(
+                    pixKey = config.pixKey,
+                    merchantName = config.pixMerchantName,
+                    merchantCity = config.pixMerchantCity,
+                    amountBrl = amount,
+                    txId = "CMC${System.currentTimeMillis() % 1_000_000}",
+                    description = "CadeMeuCelular ${planTier.shortTitle}",
+                )
+                PixChargeResult(
+                    paymentId = "local_${System.currentTimeMillis()}",
+                    planTier = planTier,
+                    amountBrl = amount,
+                    validityLabel = planTier.validityBadge,
+                    qrCode = code,
+                    provider = "direct_pix",
+                    status = "pending",
+                    message = "Pix Copia e Cola gerado localmente. Apos pagar, envie o comprovante no Suporte GOS.",
+                )
+            } else {
+                throw err
+            }
+        }
+    }
+
+    /** Consulta no backend se o Pix foi aprovado (ativa a licenca na hora se pago via Mercado Pago). */
+    suspend fun checkPixChargeStatus(
+        webPanelUrl: String,
+        paymentId: String,
+    ): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        val idToken = auth.currentUser?.getIdToken(false)?.await()?.token
+            ?: error("Sessao expirada.")
+        val base = webPanelUrl.trim().trimEnd('/').ifBlank { "https://cademeucelular.vercel.app" }
+        val req = Request.Builder()
+            .url("$base/api/billing/pix?action=status&paymentId=${paymentId.trim()}")
+            .addHeader("Authorization", "Bearer $idToken")
+            .get()
+            .build()
+
+        httpClient.newCall(req).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            val json = runCatching { JSONObject(raw) }.getOrNull()
+            if (!resp.isSuccessful || json == null) {
+                error(json?.optString("error").orEmpty().ifBlank { "Falha ao consultar pagamento." })
+            }
+            val paid = json.optBoolean("paid", false)
+            val status = json.optString("status", "pending")
+            paid to status
+        }
     }
 
     /** Cria nova conta com e-mail/senha validos e provisiona 7 dias de teste gratis no Firestore. */

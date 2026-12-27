@@ -14,9 +14,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.GppGood
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
@@ -62,6 +67,10 @@ fun VaultScreen(
     onRequestSmsPermission: () -> Unit,
     onOpenNotificationAccessSettings: () -> Unit,
     onOpenAppDetailsSettings: () -> Unit,
+    onPickInvoicePhoto: () -> Unit,
+    onShareInvoicePhoto: () -> Unit,
+    onDialPhone: (String) -> Unit,
+    onOpenExternalUrl: (String) -> Unit,
     onShareEmergencyKit: (String) -> Unit,
 ) {
     var alias by remember { mutableStateOf("") }
@@ -462,6 +471,148 @@ fun VaultScreen(
                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(8.dp))
                     Text("Compartilhar ficha de emergencia")
+                }
+
+                // Foto da Nota Fiscal salva localmente
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = BgCardElevated,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PhotoCamera,
+                                contentDescription = null,
+                                tint = if (state.hasInvoicePhoto) EmeraldPrimary else CyanAccent,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Foto da Nota Fiscal", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = if (state.hasInvoicePhoto) {
+                                        "Foto da Nota Fiscal guardada no cofre do aparelho."
+                                    } else {
+                                        "Anexe uma foto ou print da NF para provar propriedade no B.O."
+                                    },
+                                    color = if (state.hasInvoicePhoto) EmeraldPrimary else TextSecondary,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = onPickInvoicePhoto,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(if (state.hasInvoicePhoto) "Trocar Foto" else "Anexar Foto NF", fontSize = 12.sp)
+                            }
+                            if (state.hasInvoicePhoto) {
+                                OutlinedButton(
+                                    onClick = onShareInvoicePhoto,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("Enviar Foto NF", fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Kit Emergencia Pos-Roubo: Gov.br + Bloqueio Rapido de Bancos (Pix)
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = BgCard,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Default.GppGood, contentDescription = null, tint = EmeraldPrimary)
+                    Text("Kit Emergencia Pos-Roubo (Acao Rapida)", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                }
+                Text(
+                    text = "Atalhos oficiais para bloquear o aparelho, impedir golpes do Pix nos bancos e registrar Boletim de Ocorrencia em minutos:",
+                    color = TextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                )
+
+                val govLinks = listOf(
+                    "Celular Seguro (Gov.br)" to "https://celularseguro.mj.gov.br",
+                    "Delegacia Virtual (B.O. Online)" to "https://www.gov.br/mj/pt-br/assuntos/sua-seguranca/seguranca-publica/delegacia-virtual",
+                    "Anatel — Consultar IMEI" to "https://www.gov.br/anatel/pt-br/assuntos/celular-legal/consulte-sua-situacao",
+                )
+                govLinks.forEach { item ->
+                    OutlinedButton(
+                        onClick = { onOpenExternalUrl(item.second) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.size(8.dp))
+                        Text(item.first, fontSize = 13.sp)
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(top = 4.dp),
+                ) {
+                    Icon(Icons.Default.AccountBalance, contentDescription = null, tint = AmberWarn, modifier = Modifier.size(18.dp))
+                    Text("Bloqueio Rapido de Bancos (Contra Golpe do Pix)", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                }
+
+                val banks = listOf(
+                    "Nubank" to "08005912117",
+                    "Itau" to "40044828",
+                    "Bradesco" to "40020022",
+                    "Banco do Brasil" to "40040001",
+                    "Caixa" to "40040104",
+                    "Santander" to "40043535",
+                    "Banco Inter" to "30034070",
+                    "Mercado Pago" to "08006377246",
+                    "PicPay" to "08000258000",
+                )
+                banks.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        pair.forEach { bank ->
+                            OutlinedButton(
+                                onClick = { onDialPhone(bank.second) },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Default.Call, contentDescription = null, tint = AmberWarn, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.size(4.dp))
+                                Text(bank.first, fontSize = 11.sp, maxLines = 1)
+                            }
+                        }
+                        if (pair.size == 1) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
                 }
             }
         }

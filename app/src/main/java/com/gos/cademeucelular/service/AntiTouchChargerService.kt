@@ -148,6 +148,7 @@ class AntiTouchChargerService : Service(), SensorEventListener {
             message = reason,
             callbackPhone = prefs.lostCallbackPhone,
             alarmActive = true,
+            requirePin = true,
         )
         runCatching { startActivity(alertIntent) }
     }

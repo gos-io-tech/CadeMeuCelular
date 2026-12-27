@@ -114,13 +114,110 @@ function requireHubAdmin(req) {
   return verifyHubToken(headerToken);
 }
 
+const PLAN_CATALOG = [
+  {
+    id: "pass_24h",
+    title: "Acao Unica (24 horas)",
+    priceBrl: 20.0,
+    durationHours: 24,
+    maxAccounts: 1,
+    validityLabel: "Validade de 24 horas",
+  },
+  {
+    id: "individual",
+    title: "Individual (Anual)",
+    priceBrl: 50.0,
+    durationHours: 365 * 24,
+    maxAccounts: 1,
+    validityLabel: "Validade de 1 ano (1 conta)",
+  },
+  {
+    id: "family",
+    title: "Familiar (Anual — 3 contas)",
+    priceBrl: 70.0,
+    durationHours: 365 * 24,
+    maxAccounts: 3,
+    validityLabel: "Validade de 1 ano (ate 3 contas)",
+  },
+];
+
+function getPlanById(raw) {
+  const id = String(raw || "").trim().toLowerCase();
+  if (id === "pass_24h" || id === "24h" || id === "unica") return PLAN_CATALOG[0];
+  if (id === "individual" || id === "annual" || id === "anual") return PLAN_CATALOG[1];
+  if (id === "family" || id === "familiar") return PLAN_CATALOG[2];
+  return null;
+}
+
+function crc16Ccitt(str) {
+  const buf = Buffer.from(str, "utf8");
+  let crc = 0xffff;
+  for (let i = 0; i < buf.length; i += 1) {
+    crc ^= buf[i] << 8;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc & 0x8000) !== 0 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+    }
+  }
+  return crc.toString(16).toUpperCase().padStart(4, "0");
+}
+
+function tlv(id, val) {
+  const s = String(val || "");
+  const len = String(Buffer.byteLength(s, "utf8")).padStart(2, "0");
+  return `${id}${len}${s}`;
+}
+
+function buildPixBrCode({ pixKey, merchantName = "GOS APPS", merchantCity = "PASSOS", amountBrl, txId = "CMC", description = "" }) {
+  const key = String(pixKey || "").trim();
+  if (!key) return "";
+  const cleanAscii = (v, max) =>
+    String(v || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^A-Za-z0-9 .\-/]/g, "")
+      .trim()
+      .slice(0, max)
+      .toUpperCase();
+
+  const name = cleanAscii(merchantName || "GOS APPS", 25);
+  const city = cleanAscii(merchantCity || "PASSOS", 15);
+  const tx = String(txId || "CMC").replace(/[^A-Za-z0-9]/g, "").slice(0, 25).toUpperCase() || "CMC";
+  const desc = cleanAscii(description, 40);
+
+  const mai = tlv("26", tlv("00", "br.gov.bcb.pix") + tlv("01", key) + (desc ? tlv("02", desc) : ""));
+  const amt = Math.max(0.01, Number(amountBrl || 0)).toFixed(2);
+  const add = tlv("62", tlv("05", tx));
+  const payload =
+    tlv("00", "01") +
+    mai +
+    tlv("52", "0000") +
+    tlv("53", "986") +
+    tlv("54", amt) +
+    tlv("58", "BR") +
+    tlv("59", name) +
+    tlv("60", city) +
+    add +
+    "6304";
+  return payload + crc16Ccitt(payload);
+}
+
 /**
- * Avalia se o perfil do usuario possui teste gratis ou assinatura anual vigente.
+ * Avalia se o perfil do usuario possui teste gratis, Passe 24h ou assinatura anual vigente.
  * Espelha exatamente a regra do app Android (`SubscriptionAccessState.evaluate`).
  */
 function evaluateSubscription(userDoc, nowMs = Date.now()) {
   if (!userDoc || typeof userDoc !== "object") {
-    return { hasActiveProtection: false, isTrial: false, isPaidActive: false, isExpired: true, daysRemaining: 0 };
+    return {
+      hasActiveProtection: false,
+      isTrial: false,
+      isPaidActive: false,
+      isPass24h: false,
+      isFamily: false,
+      isExpired: true,
+      planType: "expired",
+      daysRemaining: 0,
+      hoursRemaining: 0,
+    };
   }
   const toMs = (val) => {
     if (!val) return 0;
@@ -132,6 +229,7 @@ function evaluateSubscription(userDoc, nowMs = Date.now()) {
   const paidUntilMs = toMs(userDoc.paidUntil);
   const trialEndsAtMs = toMs(userDoc.trialEndsAt);
   const status = String(userDoc.subscriptionStatus || "trial");
+  const plan = getPlanById(userDoc.planType);
 
   const paidValid = status === "active" && paidUntilMs > nowMs;
   const trialValid = !paidValid && trialEndsAtMs > nowMs && status !== "expired";
@@ -139,19 +237,27 @@ function evaluateSubscription(userDoc, nowMs = Date.now()) {
   const remMs = Math.max(0, effectiveExpiry - nowMs);
   const dayMs = 24 * 60 * 60 * 1000;
   const daysRemaining = remMs === 0 ? 0 : Math.ceil(remMs / dayMs);
+  const hoursRemaining = Math.floor(remMs / (60 * 60 * 1000));
 
   return {
     hasActiveProtection: paidValid || trialValid,
     isTrial: trialValid,
     isPaidActive: paidValid,
+    isPass24h: paidValid && plan?.id === "pass_24h",
+    isFamily: paidValid && plan?.id === "family",
     isExpired: !paidValid && !trialValid,
+    planType: paidValid ? plan?.id || String(userDoc.planType || "individual") : trialValid ? "trial" : "expired",
     expiresAtMs: effectiveExpiry,
     daysRemaining,
+    hoursRemaining,
   };
 }
 
 module.exports = {
   ALLOWED_COMMANDS,
+  PLAN_CATALOG,
+  getPlanById,
+  buildPixBrCode,
   setApiHeaders,
   handleOptions,
   sendJson,

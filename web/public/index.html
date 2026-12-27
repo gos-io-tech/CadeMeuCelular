@@ -154,20 +154,24 @@
     <!-- DASHBOARD -->
     <section id="appView" class="hidden">
       <div id="expiredBanner" class="expired-banner hidden">
-        <strong style="color:#FCA5A5;">🔒 Assinatura expirada — Comandos bloqueados</strong>
+        <strong style="color:#FCA5A5;">🔒 Licenca expirada — Comandos bloqueados</strong>
         <p style="margin:6px 0 0;font-size:13px;color:#FECACA;">
-          Sua anuidade do CadeMeuCelular venceu. Renove pelo aplicativo Android (Google Play) para reativar rastreio e comandos remotos.
+          Renove direto pelo Pix no app CadeMeuCelular: <strong>Acao Unica R$ 20 (validade de 24h)</strong> •
+          <strong>Individual R$ 50/ano</strong> • <strong>Familiar (3 contas) R$ 70/ano</strong>.
         </p>
       </div>
 
       <!-- Seletor de aparelho -->
       <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
           <div>
             <div style="font-size:12px;color:var(--muted);">Conta protegida</div>
             <strong id="userEmailLabel">—</strong>
           </div>
           <span id="licenseBadge" class="pill pill-info">Carregando plano...</span>
+        </div>
+        <div id="licenseValidityLine" style="font-size:12px;color:var(--muted);margin-bottom:10px;">
+          Planos Pix: Acao Unica R$ 20 (validade 24h) • Individual R$ 50/ano • Familiar (3 contas) R$ 70/ano
         </div>
 
         <label for="deviceSelect">Smartphone selecionado</label>
@@ -388,15 +392,27 @@
     }
 
     function evalLicense(profile) {
-      if (!profile) return { active: false, isTrial: false, days: 0 };
+      if (!profile) return { active: false, isTrial: false, isPaid: false, isPass24h: false, isFamily: false, days: 0, hours: 0, expiry: 0 };
       const now = Date.now();
       const paidMs = profile.paidUntil?.toMillis ? profile.paidUntil.toMillis() : 0;
       const trialMs = profile.trialEndsAt?.toMillis ? profile.trialEndsAt.toMillis() : 0;
       const paidValid = profile.subscriptionStatus === "active" && paidMs > now;
       const trialValid = !paidValid && trialMs > now && profile.subscriptionStatus !== "expired";
       const expiry = paidValid ? paidMs : trialValid ? trialMs : 0;
-      const days = expiry > now ? Math.ceil((expiry - now) / 86400000) : 0;
-      return { active: paidValid || trialValid, isTrial: trialValid, isPaid: paidValid, days };
+      const remMs = Math.max(0, expiry - now);
+      const days = remMs > 0 ? Math.ceil(remMs / 86400000) : 0;
+      const hours = Math.floor(remMs / 3600000);
+      const planType = String(profile.planType || "trial").toLowerCase();
+      return {
+        active: paidValid || trialValid,
+        isTrial: trialValid,
+        isPaid: paidValid,
+        isPass24h: paidValid && planType === "pass_24h",
+        isFamily: paidValid && planType === "family",
+        days,
+        hours,
+        expiry,
+      };
     }
 
     function ensureMap() {
@@ -705,15 +721,27 @@
         userProfile = snap.exists() ? snap.data() : null;
         const lic = evalLicense(userProfile);
         const badge = $("licenseBadge");
-        if (lic.isPaid) {
+        const valLine = $("licenseValidityLine");
+        if (lic.isPass24h) {
+          badge.className = "pill pill-warn";
+          badge.textContent = `Acao Unica 24h (${lic.hours}h rest.)`;
+          valLine.textContent = `Validade de 24 horas — expira em ${fmtDate(lic.expiry)}`;
+        } else if (lic.isFamily) {
           badge.className = "pill pill-ok";
-          badge.textContent = `Anual Ativo (${lic.days}d)`;
+          badge.textContent = `Familiar 3 contas (${lic.days}d)`;
+          valLine.textContent = `Plano Familiar ativo ate ${fmtDate(lic.expiry)} (ate 3 contas)`;
+        } else if (lic.isPaid) {
+          badge.className = "pill pill-ok";
+          badge.textContent = `Individual Ativo (${lic.days}d)`;
+          valLine.textContent = `Plano Individual ativo ate ${fmtDate(lic.expiry)}`;
         } else if (lic.isTrial) {
           badge.className = "pill pill-info";
           badge.textContent = `Teste Gratis (${lic.days}d)`;
+          valLine.textContent = `Teste gratis ate ${fmtDate(lic.expiry)} • Planos Pix: 24h R$ 20 | Individual R$ 50/ano | Familiar (3 contas) R$ 70/ano`;
         } else {
           badge.className = "pill pill-err";
           badge.textContent = "Licenca Expirada";
+          valLine.textContent = "Planos Pix: Acao Unica R$ 20 (validade 24h) • Individual R$ 50/ano • Familiar (3 contas) R$ 70/ano";
         }
         $("expiredBanner").classList.toggle("hidden", lic.active);
         renderSelectedDevice();

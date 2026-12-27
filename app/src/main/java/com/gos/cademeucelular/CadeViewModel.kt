@@ -6,6 +6,7 @@ import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
@@ -17,27 +18,44 @@ import com.gos.cademeucelular.billing.SubscriptionBillingState
 import com.gos.cademeucelular.data.AppConfig
 import com.gos.cademeucelular.data.CadePreferences
 import com.gos.cademeucelular.data.CadeRepository
+import com.gos.cademeucelular.data.DeadFileItem
+import com.gos.cademeucelular.data.DeviceHealthAnalyzer
+import com.gos.cademeucelular.data.DeviceHealthReport
 import com.gos.cademeucelular.data.DeviceInfoCollector
 import com.gos.cademeucelular.data.DeviceRecord
 import com.gos.cademeucelular.data.DeviceSnapshot
+import com.gos.cademeucelular.data.GalleryFilter
+import com.gos.cademeucelular.data.GalleryMediaItem
+import com.gos.cademeucelular.data.InstalledAppItem
+import com.gos.cademeucelular.data.LinkPhishingScanner
+import com.gos.cademeucelular.data.LinkScanResult
 import com.gos.cademeucelular.data.LocalTriggerParser
+import com.gos.cademeucelular.data.PixChargeResult
+import com.gos.cademeucelular.data.PlanTier
 import com.gos.cademeucelular.data.RemoteCommand
 import com.gos.cademeucelular.data.RemoteCommandType
 import com.gos.cademeucelular.data.SecurityAlert
+import com.gos.cademeucelular.data.StorageCleanerEngine
 import com.gos.cademeucelular.data.SubscriptionAccessState
 import com.gos.cademeucelular.data.UserProfile
 import com.gos.cademeucelular.service.AlarmController
 import com.gos.cademeucelular.service.AntiTouchChargerService
+import com.gos.cademeucelular.service.ApkUpdateInfo
+import com.gos.cademeucelular.service.ApkUpdateManager
 import com.gos.cademeucelular.service.ClapDetectorService
 import com.gos.cademeucelular.service.CommandExecutor
 import com.gos.cademeucelular.service.LocationReporter
 import com.gos.cademeucelular.service.LostModeTrackingService
 import com.gos.cademeucelular.service.WhatsAppNotificationListener
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 
 data class PermissionChecklist(
     val hasFineLocation: Boolean = false,
@@ -49,6 +67,10 @@ data class PermissionChecklist(
     val hasRecordAudio: Boolean = false,
     val hasDndAccess: Boolean = false,
     val isIgnoringBatteryOptimizations: Boolean = false,
+    val hasMediaRead: Boolean = false,
+    val hasUsageStats: Boolean = false,
+    val hasAllFilesAccess: Boolean = false,
+    val canInstallApks: Boolean = false,
 ) {
     val completedCount: Int
         get() = listOf(hasFineLocation, hasBackgroundLocation, hasNotifications, hasDeviceAdmin).count { it }
@@ -75,6 +97,8 @@ data class CadeUiState(
     val isBusy: Boolean = false,
     val isLoggedIn: Boolean = false,
     val appConfig: AppConfig = AppConfig(),
+    val apkUpdate: ApkUpdateInfo = ApkUpdateInfo(),
+    val apkDownloadProgress: Int? = null,
     val profile: UserProfile? = null,
     val access: SubscriptionAccessState = SubscriptionAccessState.evaluate(null),
     val snapshot: DeviceSnapshot? = null,
@@ -82,7 +106,19 @@ data class CadeUiState(
     val alerts: List<SecurityAlert> = emptyList(),
     val permissions: PermissionChecklist = PermissionChecklist(),
     val directTriggers: DirectTriggerState = DirectTriggerState(),
+    val hasInvoicePhoto: Boolean = false,
+    val batteryAlertTargetPercent: Int = 0,
+    val batteryOverheatAlertEnabled: Boolean = true,
+    val healthReport: DeviceHealthReport = DeviceHealthReport(),
+    val isCleanerBusy: Boolean = false,
+    val selectedGalleryFilter: GalleryFilter = GalleryFilter.ALL,
+    val galleryItems: List<GalleryMediaItem> = emptyList(),
+    val totalBytesFreedSession: Long = 0L,
+    val unusedApps: List<InstalledAppItem> = emptyList(),
+    val deadFiles: List<DeadFileItem> = emptyList(),
+    val lastLinkScan: LinkScanResult? = null,
     val billing: SubscriptionBillingState = SubscriptionBillingState(),
+    val activePixCharge: PixChargeResult? = null,
     val isAlarmRinging: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
@@ -142,7 +178,8 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
             val config = repository.fetchAppConfig()
             prefs.annualPriceBrl = config.annualPriceBrl
             prefs.webPanelUrl = config.webPanelUrl
-            _uiState.update { it.copy(appConfig = config) }
+            val updateInfo = ApkUpdateManager.evaluate(config)
+            _uiState.update { it.copy(appConfig = config, apkUpdate = updateInfo) }
 
             billingManager.connectAndQuery(
                 listOf(config.playProductIdAnnual, config.playProductIdFamily),
@@ -199,6 +236,16 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
         val hasDnd = nm?.isNotificationPolicyAccessGranted == true
         val pm = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val ignoringBattery = pm?.isIgnoringBatteryOptimizations(appContext.packageName) == true
+        val hasMedia = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(appContext, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(appContext, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(appContext, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        }
+        val hasUsage = StorageCleanerEngine.hasUsageStatsPermission(appContext)
+        val hasAllFiles = StorageCleanerEngine.hasAllFilesAccess()
+        val canInstall = ApkUpdateManager.canRequestPackageInstalls(appContext)
+        val invoiceFileExists = prefs.invoicePhotoPath.isNotBlank() && File(prefs.invoicePhotoPath).exists()
 
         _uiState.update {
             it.copy(
@@ -212,7 +259,14 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
                     hasRecordAudio = hasAudio,
                     hasDndAccess = hasDnd,
                     isIgnoringBatteryOptimizations = ignoringBattery,
+                    hasMediaRead = hasMedia,
+                    hasUsageStats = hasUsage,
+                    hasAllFilesAccess = hasAllFiles,
+                    canInstallApks = canInstall,
                 ),
+                hasInvoicePhoto = invoiceFileExists,
+                batteryAlertTargetPercent = prefs.batteryAlertTargetPercent,
+                batteryOverheatAlertEnabled = prefs.batteryOverheatAlertEnabled,
             )
         }
         refreshDirectTriggerState()
@@ -595,6 +649,256 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
+    }
+
+    fun createPixCharge(planTier: PlanTier) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
+            runCatching {
+                repository.createPixCharge(
+                    webPanelUrl = _uiState.value.appConfig.webPanelUrl,
+                    planTier = planTier,
+                    config = _uiState.value.appConfig,
+                )
+            }.onSuccess { charge ->
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        activePixCharge = charge,
+                        statusMessage = "Pix gerado para ${planTier.displayTitle} (${planTier.validityBadge}).",
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        errorMessage = err.message ?: "Erro ao gerar cobranca Pix.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun checkPixPaymentStatus() {
+        val charge = _uiState.value.activePixCharge ?: return
+        if (charge.paymentId.startsWith("local_")) {
+            _uiState.update {
+                it.copy(statusMessage = "Para Pix local, envie o comprovante no Suporte GOS para ativacao rapida.")
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, errorMessage = null) }
+            runCatching {
+                repository.checkPixChargeStatus(_uiState.value.appConfig.webPanelUrl, charge.paymentId)
+            }.onSuccess { result ->
+                val paid = result.first
+                if (paid) {
+                    val uid = repository.currentUid
+                    if (uid != null) {
+                        runCatching { repository.loadOrBootstrapUserProfile(uid, repository.currentEmail) }
+                            .onSuccess { updated ->
+                                val access = SubscriptionAccessState.evaluate(updated)
+                                syncLocalLicenseCache(access)
+                                _uiState.update { it.copy(profile = updated, access = access) }
+                            }
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            activePixCharge = null,
+                            statusMessage = "Pagamento Pix confirmado! ${charge.planTier.displayTitle} ativado.",
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            statusMessage = "Pagamento ainda pendente (${result.second}). Assim que compensar, toque novamente.",
+                        )
+                    }
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(isBusy = false, errorMessage = err.message ?: "Erro ao verificar pagamento Pix.")
+                }
+            }
+        }
+    }
+
+    fun dismissPixCharge() {
+        _uiState.update { it.copy(activePixCharge = null) }
+    }
+
+    fun showStatusMessage(message: String) {
+        _uiState.update { it.copy(statusMessage = message, errorMessage = null) }
+    }
+
+    // --- Foto da Nota Fiscal (Kit Pos-Roubo) ---
+
+    fun saveInvoicePhotoFromUri(uri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val dest = File(appContext.filesDir, "nota_fiscal_vault.jpg")
+                    appContext.contentResolver.openInputStream(uri)?.use { input ->
+                        FileOutputStream(dest).use { output -> input.copyTo(output) }
+                    } ?: error("Nao foi possivel ler a imagem selecionada.")
+                    prefs.invoicePhotoPath = dest.absolutePath
+                }
+            }.onSuccess {
+                _uiState.update {
+                    it.copy(hasInvoicePhoto = true, statusMessage = "Foto da Nota Fiscal salva no cofre do aparelho!")
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(errorMessage = err.message ?: "Erro ao salvar foto da Nota Fiscal.") }
+            }
+        }
+    }
+
+    fun getInvoicePhotoFile(): File? {
+        val path = prefs.invoicePhotoPath
+        if (path.isBlank()) return null
+        val file = File(path)
+        return if (file.exists()) file else null
+    }
+
+    // --- Alerta de Carga (80%/100%) e Superaquecimento ---
+
+    fun updateBatteryAlerts(targetPercent: Int, overheatEnabled: Boolean) {
+        prefs.batteryAlertTargetPercent = targetPercent
+        prefs.batteryOverheatAlertEnabled = overheatEnabled
+        _uiState.update {
+            it.copy(
+                batteryAlertTargetPercent = targetPercent,
+                batteryOverheatAlertEnabled = overheatEnabled,
+                statusMessage = when (targetPercent) {
+                    80 -> "Alerta de bateria em 80% ativado (ajuda a preservar a vida util)."
+                    100 -> "Alerta de carga completa (100%) ativado."
+                    else -> "Alerta de porcentagem de carga desligado."
+                },
+            )
+        }
+    }
+
+    // --- Auto-Atualizacao Direta de APK (/config/release) ---
+
+    fun downloadAndInstallApkUpdate() {
+        val info = _uiState.value.apkUpdate
+        if (!info.hasUpdate || info.apkUrl.isBlank()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(apkDownloadProgress = 0, errorMessage = null) }
+            runCatching {
+                val file = ApkUpdateManager.downloadApk(
+                    context = appContext,
+                    apkUrl = info.apkUrl,
+                    versionName = info.latestVersionName,
+                ) { pct ->
+                    _uiState.update { it.copy(apkDownloadProgress = pct) }
+                }
+                ApkUpdateManager.launchInstallIntent(appContext, file)
+            }.onSuccess {
+                _uiState.update {
+                    it.copy(
+                        apkDownloadProgress = null,
+                        statusMessage = "Download concluido! Confirme a instalacao da versao ${info.latestVersionName}.",
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        apkDownloadProgress = null,
+                        errorMessage = err.message ?: "Erro ao baixar atualizacao APK.",
+                    )
+                }
+            }
+        }
+    }
+
+    // --- Raio-X / Saude, Galeria Tinder, Apps Tinder, Limpeza Profunda & Detector de Golpes ---
+
+    fun refreshHealthReport() {
+        viewModelScope.launch {
+            val report = withContext(Dispatchers.IO) { DeviceHealthAnalyzer.analyze(appContext) }
+            _uiState.update { it.copy(healthReport = report) }
+        }
+    }
+
+    fun loadGallery(filter: GalleryFilter) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(selectedGalleryFilter = filter, isCleanerBusy = true) }
+            val items = StorageCleanerEngine.loadGalleryItems(appContext, filter)
+            _uiState.update { it.copy(galleryItems = items, isCleanerBusy = false) }
+        }
+    }
+
+    fun consumeGalleryItem(item: GalleryMediaItem, wasTrashed: Boolean) {
+        _uiState.update { state ->
+            state.copy(
+                galleryItems = state.galleryItems.filterNot { it.id == item.id },
+                totalBytesFreedSession = if (wasTrashed) state.totalBytesFreedSession + item.sizeBytes else state.totalBytesFreedSession,
+            )
+        }
+    }
+
+    fun loadUnusedApps() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCleanerBusy = true) }
+            val list = StorageCleanerEngine.loadUnusedUserApps(appContext)
+            _uiState.update { it.copy(unusedApps = list, isCleanerBusy = false) }
+        }
+    }
+
+    fun keepAppInQueue(packageName: String) {
+        _uiState.update { state ->
+            state.copy(unusedApps = state.unusedApps.filterNot { it.packageName == packageName })
+        }
+    }
+
+    fun scanDeadFiles() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCleanerBusy = true, errorMessage = null) }
+            val files = StorageCleanerEngine.scanDeadFiles()
+            val totalSize = files.sumOf { it.sizeBytes }
+            _uiState.update {
+                it.copy(
+                    deadFiles = files,
+                    isCleanerBusy = false,
+                    statusMessage = if (files.isEmpty()) {
+                        "Nenhum arquivo morto encontrado — armazenamento limpo!"
+                    } else {
+                        "Encontrados ${files.size} itens (${StorageCleanerEngine.formatBytes(totalSize)})."
+                    },
+                )
+            }
+        }
+    }
+
+    fun deleteDeadFiles(paths: List<String>) {
+        if (paths.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCleanerBusy = true) }
+            val result = StorageCleanerEngine.deleteDeadFiles(paths)
+            val remaining = StorageCleanerEngine.scanDeadFiles()
+            _uiState.update { state ->
+                state.copy(
+                    deadFiles = remaining,
+                    isCleanerBusy = false,
+                    totalBytesFreedSession = state.totalBytesFreedSession + result.second,
+                    statusMessage = "Limpeza concluida! ${result.first} item(ns) removido(s) — ${StorageCleanerEngine.formatBytes(result.second)} liberados.",
+                )
+            }
+            refreshHealthReport()
+        }
+    }
+
+    fun analyzeSuspiciousLink(rawText: String) {
+        val result = LinkPhishingScanner.analyze(rawText)
+        if (result == null) {
+            _uiState.update { it.copy(errorMessage = "Nenhum link valido encontrado no texto colado.") }
+            return
+        }
+        _uiState.update { it.copy(lastLinkScan = result, errorMessage = null) }
     }
 
     fun launchSubscription(activity: Activity, isFamily: Boolean) {

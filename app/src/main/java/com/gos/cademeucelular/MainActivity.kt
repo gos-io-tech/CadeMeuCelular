@@ -2,6 +2,7 @@ package com.gos.cademeucelular
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Intent
@@ -13,6 +14,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.WorkspacePremium
@@ -40,15 +43,22 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.core.content.FileProvider
+import com.gos.cademeucelular.data.GalleryMediaItem
+import com.gos.cademeucelular.data.StorageCleanerEngine
+import com.gos.cademeucelular.service.ApkUpdateManager
 import com.gos.cademeucelular.service.CadeDeviceAdminReceiver
 import com.gos.cademeucelular.ui.screens.AuthScreen
+import com.gos.cademeucelular.ui.screens.CleanerSubTab
 import com.gos.cademeucelular.ui.screens.DashboardScreen
+import com.gos.cademeucelular.ui.screens.HealthAndCleanerScreen
 import com.gos.cademeucelular.ui.screens.SubscriptionScreen
 import com.gos.cademeucelular.ui.screens.VaultScreen
 import com.gos.cademeucelular.ui.theme.BgCard
@@ -65,7 +75,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val initialTab = if (intent?.getStringExtra("open_tab") == "subscription") 2 else 0
+        val sharedLink = if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+        } else {
+            ""
+        }
+
+        val initialTab = when {
+            sharedLink.isNotBlank() -> 1
+            intent?.getStringExtra("open_tab") == "subscription" -> 3
+            else -> 0
+        }
 
         setContent {
             CadeMeuCelularTheme {
@@ -73,6 +93,7 @@ class MainActivity : ComponentActivity() {
                     activity = this,
                     viewModel = viewModel,
                     initialTab = initialTab,
+                    initialSharedLink = sharedLink,
                 )
             }
         }
@@ -91,16 +112,25 @@ private fun CadeAppShell(
     activity: MainActivity,
     viewModel: CadeViewModel,
     initialTab: Int,
+    initialSharedLink: String,
 ) {
     val state by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by rememberSaveable { mutableIntStateOf(initialTab) }
+    var pendingTrashItem by remember { mutableStateOf<GalleryMediaItem?>(null) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
     ) {
         viewModel.refreshPermissions()
         viewModel.syncDeviceNow()
+    }
+
+    val mediaPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        viewModel.refreshPermissions()
+        viewModel.loadGallery(state.selectedGalleryFilter)
     }
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(
@@ -123,6 +153,23 @@ private fun CadeAppShell(
     ) {
         viewModel.refreshPermissions()
         viewModel.syncDeviceNow()
+    }
+
+    val trashIntentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        val item = pendingTrashItem
+        pendingTrashItem = null
+        if (item != null && result.resultCode == Activity.RESULT_OK) {
+            viewModel.consumeGalleryItem(item, wasTrashed = true)
+            viewModel.showStatusMessage("Movido para a lixeira! +${StorageCleanerEngine.formatBytes(item.sizeBytes)}")
+        }
+    }
+
+    val invoicePhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri != null) viewModel.saveInvoicePhotoFromUri(uri)
     }
 
     LaunchedEffect(state.statusMessage, state.errorMessage) {
@@ -173,8 +220,9 @@ private fun CadeAppShell(
                     Text(
                         text = when (selectedTab) {
                             0 -> "CadeMeuCelular"
-                            1 -> "Gatilhos & Cofre B.O."
-                            else -> "Assinatura & Conta"
+                            1 -> "Saude, Limpeza & Anti-Golpe"
+                            2 -> "Gatilhos & Cofre B.O."
+                            else -> "Planos Pix & Conta"
                         },
                         color = TextPrimary,
                         fontWeight = FontWeight.Bold,
@@ -199,14 +247,20 @@ private fun CadeAppShell(
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Default.Fingerprint, contentDescription = "Gatilhos e Cofre") },
-                    label = { Text("Gatilhos") },
+                    icon = { Icon(Icons.Default.CleaningServices, contentDescription = "Saude e Limpeza") },
+                    label = { Text("Limpeza") },
                 )
                 NavigationBarItem(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
+                    icon = { Icon(Icons.Default.Fingerprint, contentDescription = "Gatilhos e Cofre") },
+                    label = { Text("Gatilhos") },
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 3,
+                    onClick = { selectedTab = 3 },
                     icon = { Icon(Icons.Default.WorkspacePremium, contentDescription = "Plano") },
-                    label = { Text("Plano") },
+                    label = { Text("Planos") },
                 )
             }
         },
@@ -272,7 +326,7 @@ private fun CadeAppShell(
                     },
                     onUpdateClapDetector = viewModel::updateClapDetector,
                     onUpdateAntiTouch = viewModel::updateAntiTouch,
-                    onOpenDirectTriggers = { selectedTab = 1 },
+                    onOpenDirectTriggers = { selectedTab = 2 },
                     onSyncNow = viewModel::syncDeviceNow,
                     onToggleAlarm = viewModel::toggleTestAlarm,
                     onToggleLostMode = viewModel::toggleLocalLostMode,
@@ -282,10 +336,68 @@ private fun CadeAppShell(
                             activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                         }
                     },
-                    onOpenSubscription = { selectedTab = 2 },
+                    onOpenSubscription = { selectedTab = 3 },
+                    onInstallApkUpdate = {
+                        if (!ApkUpdateManager.canRequestPackageInstalls(activity)) {
+                            viewModel.showStatusMessage("Libere 'Instalar apps desconhecidos' para atualizar o CadeMeuCelular.")
+                            runCatching {
+                                activity.startActivity(ApkUpdateManager.createUnknownSourcesSettingsIntent(activity))
+                            }
+                        } else {
+                            viewModel.downloadAndInstallApkUpdate()
+                        }
+                    },
                 )
 
-                1 -> VaultScreen(
+                1 -> HealthAndCleanerScreen(
+                    state = state,
+                    initialSubTab = if (initialSharedLink.isNotBlank()) CleanerSubTab.LINKS else CleanerSubTab.HEALTH,
+                    initialLinkText = initialSharedLink,
+                    onRefreshHealth = viewModel::refreshHealthReport,
+                    onUpdateBatteryAlerts = viewModel::updateBatteryAlerts,
+                    onRequestMediaPermission = {
+                        val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
+                        } else {
+                            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+                        }
+                        mediaPermissionLauncher.launch(perms)
+                    },
+                    onLoadGallery = viewModel::loadGallery,
+                    onTrashGalleryItem = { item ->
+                        val sender = StorageCleanerEngine.createTrashIntentSender(activity, listOf(item.uri))
+                        if (sender != null) {
+                            pendingTrashItem = item
+                            trashIntentLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                        } else {
+                            val deleted = StorageCleanerEngine.deleteLegacyMedia(activity, item.uri)
+                            if (deleted) {
+                                viewModel.consumeGalleryItem(item, wasTrashed = true)
+                                viewModel.showStatusMessage("Arquivo removido! +${StorageCleanerEngine.formatBytes(item.sizeBytes)}")
+                            } else {
+                                viewModel.showStatusMessage("Nao foi possivel mover este arquivo para a lixeira.")
+                            }
+                        }
+                    },
+                    onKeepGalleryItem = { item -> viewModel.consumeGalleryItem(item, wasTrashed = false) },
+                    onOpenUsageAccessSettings = {
+                        runCatching { activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+                    },
+                    onLoadUnusedApps = viewModel::loadUnusedApps,
+                    onUninstallApp = { pkg ->
+                        viewModel.keepAppInQueue(pkg)
+                        runCatching { activity.startActivity(StorageCleanerEngine.createUninstallIntent(pkg)) }
+                    },
+                    onKeepApp = viewModel::keepAppInQueue,
+                    onOpenAllFilesSettings = {
+                        runCatching { activity.startActivity(StorageCleanerEngine.createAllFilesSettingsIntent(activity)) }
+                    },
+                    onScanDeadFiles = viewModel::scanDeadFiles,
+                    onDeleteDeadFiles = viewModel::deleteDeadFiles,
+                    onAnalyzeLink = viewModel::analyzeSuspiciousLink,
+                )
+
+                2 -> VaultScreen(
                     state = state,
                     onSaveVault = viewModel::saveVaultInfo,
                     onSaveDirectTriggers = viewModel::saveDirectTriggers,
@@ -308,6 +420,25 @@ private fun CadeAppShell(
                         }
                         runCatching { activity.startActivity(intent) }
                     },
+                    onPickInvoicePhoto = { invoicePhotoLauncher.launch("image/*") },
+                    onShareInvoicePhoto = {
+                        val file = viewModel.getInvoicePhotoFile()
+                        if (file != null) {
+                            val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", file)
+                            val share = Intent(Intent.ACTION_SEND).apply {
+                                type = "image/*"
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            runCatching { activity.startActivity(Intent.createChooser(share, "Compartilhar Nota Fiscal")) }
+                        }
+                    },
+                    onDialPhone = { phone ->
+                        runCatching { activity.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))) }
+                    },
+                    onOpenExternalUrl = { url ->
+                        runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                    },
                     onShareEmergencyKit = { text ->
                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
@@ -320,11 +451,15 @@ private fun CadeAppShell(
                     },
                 )
 
-                2 -> SubscriptionScreen(
+                3 -> SubscriptionScreen(
                     state = state,
-                    onSubscribeIndividual = { viewModel.launchSubscription(activity, isFamily = false) },
-                    onSubscribeFamily = { viewModel.launchSubscription(activity, isFamily = true) },
-                    onRestore = viewModel::restoreSubscriptions,
+                    onSelectPixPlan = viewModel::createPixCharge,
+                    onCheckPixPayment = viewModel::checkPixPaymentStatus,
+                    onDismissPixCharge = viewModel::dismissPixCharge,
+                    onOpenTicketUrl = { url ->
+                        runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                    },
+                    onNotifyCopied = viewModel::showStatusMessage,
                     onOpenSupport = {
                         val base = state.appConfig.webPanelUrl.trim().trimEnd('/').ifBlank {
                             "https://cademeucelular.vercel.app"

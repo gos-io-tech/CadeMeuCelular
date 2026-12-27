@@ -112,6 +112,29 @@ class CadePreferences(context: Context) {
         get() = prefs.getBoolean("anti_touch_motion_enabled", false)
         set(value) { prefs.edit { putBoolean("anti_touch_motion_enabled", value) } }
 
+    // --- Kit Pos-Roubo (Foto da Nota Fiscal) & Alerta de Bateria (80%/100% / Superaquecimento) ---
+
+    var invoicePhotoPath: String
+        get() = prefs.getString("invoice_photo_path", "").orEmpty()
+        set(value) { prefs.edit { putString("invoice_photo_path", value) } }
+
+    /** 0 = desativado, 80 = alerta em 80% (preserva vida util), 100 = alerta em carga completa. */
+    var batteryAlertTargetPercent: Int
+        get() = prefs.getInt("battery_alert_target_pct", 0)
+        set(value) { prefs.edit { putInt("battery_alert_target_pct", value) } }
+
+    var batteryOverheatAlertEnabled: Boolean
+        get() = prefs.getBoolean("battery_overheat_alert_enabled", true)
+        set(value) { prefs.edit { putBoolean("battery_overheat_alert_enabled", value) } }
+
+    var lastBatteryChargeAlertAtMs: Long
+        get() = prefs.getLong("last_battery_charge_alert_ms", 0L)
+        set(value) { prefs.edit { putLong("last_battery_charge_alert_ms", value) } }
+
+    var lastBatteryHeatAlertAtMs: Long
+        get() = prefs.getLong("last_battery_heat_alert_ms", 0L)
+        set(value) { prefs.edit { putLong("last_battery_heat_alert_ms", value) } }
+
     fun setLocalTriggerPin(rawPin: String): Boolean {
         val clean = rawPin.trim()
         if (!LocalTriggerParser.isValidPin(clean)) return false

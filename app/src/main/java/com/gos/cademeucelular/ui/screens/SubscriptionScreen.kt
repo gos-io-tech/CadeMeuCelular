@@ -14,8 +14,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -28,54 +33,50 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gos.cademeucelular.CadeUiState
+import com.gos.cademeucelular.data.PlanTier
 import com.gos.cademeucelular.ui.theme.AmberWarn
 import com.gos.cademeucelular.ui.theme.BgCard
+import com.gos.cademeucelular.ui.theme.BgCardElevated
 import com.gos.cademeucelular.ui.theme.CrimsonAlert
 import com.gos.cademeucelular.ui.theme.CyanAccent
 import com.gos.cademeucelular.ui.theme.EmeraldPrimary
 import com.gos.cademeucelular.ui.theme.TextPrimary
 import com.gos.cademeucelular.ui.theme.TextSecondary
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 @Composable
 fun SubscriptionScreen(
     state: CadeUiState,
-    onSubscribeIndividual: () -> Unit,
-    onSubscribeFamily: () -> Unit,
-    onRestore: () -> Unit,
+    onSelectPixPlan: (PlanTier) -> Unit,
+    onCheckPixPayment: () -> Unit,
+    onDismissPixCharge: () -> Unit,
+    onOpenTicketUrl: (String) -> Unit,
+    onNotifyCopied: (String) -> Unit,
     onOpenSupport: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     val cfg = state.appConfig
     val access = state.access
     val ptBr = Locale("pt", "BR")
-    val annualPrice = state.billing.formattedPricesById[cfg.playProductIdAnnual]
-        ?: String.format(ptBr, "R$ %.2f", cfg.annualPriceBrl)
-    val familyPrice = state.billing.formattedPricesById[cfg.playProductIdFamily]
-        ?: String.format(ptBr, "R$ %.2f", cfg.familyPriceBrl)
+    val clipboard = LocalClipboardManager.current
 
-    val expiresLabel = if (access.expiresAtMs > 0L) {
-        SimpleDateFormat("dd/MM/yyyy", ptBr).format(Date(access.expiresAtMs))
-    } else {
-        "--/--/----"
-    }
+    val pass24hPrice = String.format(ptBr, "R$ %.2f", cfg.pass24hPriceBrl)
+    val individualPrice = String.format(ptBr, "R$ %.2f", cfg.annualPriceBrl)
+    val familyPrice = String.format(ptBr, "R$ %.2f", cfg.familyPriceBrl)
 
     val statusColor = when {
+        access.isExpired -> CrimsonAlert
+        access.isPass24h -> AmberWarn
         access.isPaidActive -> EmeraldPrimary
-        access.isTrial -> CyanAccent
-        else -> CrimsonAlert
-    }
-
-    val statusTitle = when {
-        access.isPaidActive -> "Assinatura Anual Ativa"
-        access.isTrial -> "Periodo de Teste Gratis (${access.daysRemaining} dias)"
-        else -> "Licenca Expirada — Acesso Bloqueado"
+        else -> CyanAccent
     }
 
     Column(
@@ -85,6 +86,7 @@ fun SubscriptionScreen(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        // Card de status + validade explicita
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = statusColor.copy(alpha = 0.14f),
@@ -96,65 +98,181 @@ fun SubscriptionScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Icon(Icons.Default.WorkspacePremium, contentDescription = null, tint = statusColor, modifier = Modifier.size(30.dp))
-                    Text(statusTitle, color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(access.planDisplayName, color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 }
                 Text(
-                    text = if (access.isExpired) {
-                        "Venceu em $expiresLabel. Voce recebera notificacao diaria ate renovar a anuidade."
-                    } else {
-                        "Valido ate $expiresLabel (${access.daysRemaining} dia(s) restante(s))."
-                    },
-                    color = TextSecondary,
+                    text = access.formatValidityHeadline(),
+                    color = if (access.isPass24h || access.isExpired) statusColor else TextPrimary,
                     fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "Pagamento 100% direto via Pix / Mercado Pago (sem intermediario de loja).",
+                    color = TextSecondary,
+                    fontSize = 12.sp,
                 )
             }
         }
 
-        // Plano Individual Anual
-        PlanCard(
-            badge = "MAIS POPULAR",
-            title = "Protecao Individual (1 Ano)",
-            price = "$annualPrice / ano",
-            perks = listOf(
-                "Rastreio em tempo real no mapa (30s em movimento)",
-                "Sirene maxima mesmo no modo silencioso",
-                "Bloqueio remoto + Mensagem na tela de bloqueio",
-                "Alerta de troca de chip SIM, bateria critica e senha errada",
-                "Cofre IMEI + Kit B.O. e Celular Seguro no painel Web",
-            ),
-            ctaText = "Assinar Anual ($annualPrice)",
-            accent = EmeraldPrimary,
-            onClick = onSubscribeIndividual,
-        )
+        // Cobranca Pix ativa (quando o usuario escolhe um dos 3 planos)
+        val charge = state.activePixCharge
+        if (charge != null) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = EmeraldPrimary.copy(alpha = 0.14f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Default.QrCode2, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(26.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Pix pronto — ${charge.planTier.displayTitle}",
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                            )
+                            Text(
+                                text = "${String.format(ptBr, "R$ %.2f", charge.amountBrl)} • ${charge.validityLabel}",
+                                color = EmeraldPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                            )
+                        }
+                    }
 
-        // Plano Familia Anual
-        PlanCard(
-            badge = "ATE 4 CELULARES",
-            title = "Protecao Familia (1 Ano)",
-            price = "$familyPrice / ano",
-            perks = listOf(
-                "Tudo do plano Individual para ate 4 celulares na mesma conta",
-                "Ideal para proteger filhos, conjuge e pais no mesmo mapa",
-                "Custa menos de R$ 1,90 por aparelho/mes",
-            ),
-            ctaText = "Assinar Familia ($familyPrice)",
-            accent = AmberWarn,
-            onClick = onSubscribeFamily,
-        )
+                    if (charge.message.isNotBlank()) {
+                        Text(charge.message, color = TextSecondary, fontSize = 12.sp, lineHeight = 16.sp)
+                    }
 
-        OutlinedButton(
-            onClick = onRestore,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Restaurar assinatura Google Play")
+                    if (charge.qrCode.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = BgCardElevated,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = charge.qrCode,
+                                color = TextPrimary,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(10.dp),
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(charge.qrCode))
+                                onNotifyCopied("Codigo Pix Copia e Cola copiado! Cole no app do seu banco.")
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = EmeraldPrimary,
+                                contentColor = Color(0xFF042F2E),
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.size(8.dp))
+                            Text("Copiar Pix Copia e Cola", fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = onCheckPixPayment,
+                            enabled = !state.isBusy,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.size(6.dp))
+                            Text("Ja paguei", fontSize = 12.sp)
+                        }
+                        if (charge.ticketUrl.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = { onOpenTicketUrl(charge.ticketUrl) },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.size(6.dp))
+                                Text("Abrir QR", fontSize = 12.sp)
+                            }
+                        }
+                    }
+
+                    TextButton(
+                        onClick = onDismissPixCharge,
+                        modifier = Modifier.align(Alignment.End),
+                    ) {
+                        Text("Fechar cobranca", color = TextSecondary, fontSize = 12.sp)
+                    }
+                }
+            }
         }
 
-        Text(
-            text = "Cobranca segura processada pelo Google Play. Apos 1 ano, caso nao renovada, o app envia um lembrete diario e bloqueia os comandos remotos ate nova ativacao.",
-            color = TextSecondary,
-            fontSize = 12.sp,
-            lineHeight = 17.sp,
+        // Plano 1: Acao Unica (24h) — R$ 20,00
+        PlanCard(
+            badge = "VALIDADE DE 24 HORAS • USO PONTUAL",
+            title = "Acao Unica (24 horas)",
+            price = "$pass24hPrice / 24h",
+            validityNotice = "Valido por exatamente 24 horas a partir da ativacao. Ideal para quem perde pouco o celular ou quer apenas fazer uma limpeza completa / emergencia rapida.",
+            perks = listOf(
+                "Acesso total por 24h: Limpa Galeria, Apps Tinder, Limpeza Profunda e Raio-X",
+                "Rastreio em tempo real, sirene maxima, SMS offline e WhatsApp pessoal",
+                "Sem renovacao automatica — pague apenas quando precisar",
+            ),
+            ctaText = "Ativar Acao Unica 24h ($pass24hPrice)",
+            accent = CyanAccent,
+            isBusy = state.isBusy,
+            onClick = { onSelectPixPlan(PlanTier.PASS_24H) },
+        )
+
+        // Plano 2: Individual Anual — R$ 50,00
+        PlanCard(
+            badge = "MAIS POPULAR • VALIDADE DE 1 ANO",
+            title = "Individual (1 Conta • 1 Ano)",
+            price = "$individualPrice / ano",
+            validityNotice = "Valido por 365 dias para 1 conta protegida o ano inteiro (menos de R$ 4,17/mes).",
+            perks = listOf(
+                "Protecao continua: SMS Offline, WhatsApp Local, Palmas e Modo Nao Mexa",
+                "Painel Web PWA + Sirene maxima + Lanterna + Bloqueio remoto",
+                "Limpeza Profunda, Galeria/Apps estilo Tinder, Raio-X e Detector de Golpes",
+                "Cofre IMEI + Kit Pos-Roubo com bloqueio rapido de bancos",
+            ),
+            ctaText = "Assinar Individual via Pix ($individualPrice)",
+            accent = EmeraldPrimary,
+            isBusy = state.isBusy,
+            onClick = { onSelectPixPlan(PlanTier.INDIVIDUAL) },
+        )
+
+        // Plano 3: Familiar Anual (3 Contas) — R$ 70,00
+        PlanCard(
+            badge = "ATE ${cfg.familyMaxAccounts} CONTAS • VALIDADE DE 1 ANO",
+            title = "Familiar (${cfg.familyMaxAccounts} Contas • 1 Ano)",
+            price = "$familyPrice / ano",
+            validityNotice = "Valido por 365 dias para ate ${cfg.familyMaxAccounts} contas/celulares da familia.",
+            perks = listOf(
+                "Tudo do plano Individual para ate ${cfg.familyMaxAccounts} contas protegidas",
+                "Ideal para casal, filhos e pais (~R$ 1,94 por celular/mes)",
+                "Suporte prioritario no Portal GOS",
+            ),
+            ctaText = "Assinar Familiar via Pix ($familyPrice)",
+            accent = AmberWarn,
+            isBusy = state.isBusy,
+            onClick = { onSelectPixPlan(PlanTier.FAMILY) },
         )
 
         Surface(
@@ -190,7 +308,7 @@ fun SubscriptionScreen(
         ) {
             Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(18.dp))
             Spacer(Modifier.size(8.dp))
-            Text("Central de Suporte & Ajuda GOS", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+            Text("Central de Suporte & Enviar Comprovante", color = TextPrimary, fontWeight = FontWeight.SemiBold)
         }
 
         Spacer(Modifier.height(12.dp))
@@ -202,9 +320,11 @@ private fun PlanCard(
     badge: String,
     title: String,
     price: String,
+    validityNotice: String,
     perks: List<String>,
     ctaText: String,
     accent: Color,
+    isBusy: Boolean,
     onClick: () -> Unit,
 ) {
     Surface(
@@ -216,9 +336,30 @@ private fun PlanCard(
             modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(badge, color = accent, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Default.Bolt, contentDescription = null, tint = accent, modifier = Modifier.size(15.dp))
+                Text(badge, color = accent, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp)
+            }
             Text(title, color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             Text(price, color = accent, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = accent.copy(alpha = 0.12f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = validityNotice,
+                    color = TextPrimary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                )
+            }
 
             perks.forEach { perk ->
                 Row(
@@ -234,13 +375,14 @@ private fun PlanCard(
 
             Button(
                 onClick = onClick,
+                enabled = !isBusy,
                 colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF042F2E)),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp),
             ) {
-                Text(ctaText, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(ctaText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             }
         }
     }

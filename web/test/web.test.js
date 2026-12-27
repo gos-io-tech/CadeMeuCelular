@@ -347,6 +347,42 @@ test("isAllowedAdminEmail and issueHubToken preserve Google profile metadata", (
   assert.equal(decoded.provider, "google.com");
 });
 
+const { PLAN_CATALOG, getPlanById, buildPixBrCode } = require("../lib/security");
+
+test("PLAN_CATALOG exposes 24h (R$20), Individual (R$50), and Familiar 3 contas (R$70)", () => {
+  assert.equal(PLAN_CATALOG.length, 3);
+  const p24 = getPlanById("pass_24h");
+  assert.equal(p24.priceBrl, 20);
+  assert.equal(p24.durationHours, 24);
+  const ind = getPlanById("individual");
+  assert.equal(ind.priceBrl, 50);
+  assert.equal(ind.maxAccounts, 1);
+  const fam = getPlanById("family");
+  assert.equal(fam.priceBrl, 70);
+  assert.equal(fam.maxAccounts, 3);
+
+  const now = 1_750_000_000_000;
+  const ev = evaluateSubscription(
+    { subscriptionStatus: "active", planType: "pass_24h", paidUntil: now + 12 * 3600 * 1000 },
+    now,
+  );
+  assert.equal(ev.hasActiveProtection, true);
+  assert.equal(ev.isPass24h, true);
+  assert.equal(ev.hoursRemaining, 12);
+
+  const brCode = buildPixBrCode({
+    pixKey: "eder.godoi@gmail.com",
+    merchantName: "GOS Apps",
+    merchantCity: "Passos",
+    amountBrl: 70,
+    txId: "CMCFAM01",
+  });
+  assert.equal(brCode.startsWith("000201"), true);
+  assert.equal(brCode.includes("540570.00"), true);
+  assert.equal(brCode.includes("br.gov.bcb.pix"), true);
+});
+
+
 
 
 
