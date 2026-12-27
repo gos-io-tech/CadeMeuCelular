@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.VolumeUp
@@ -76,6 +77,7 @@ fun DashboardScreen(
     onOpenWebPanel: () -> Unit,
     onOpenSubscription: () -> Unit,
     onInstallApkUpdate: () -> Unit,
+    onShareAppWhatsApp: () -> Unit,
 ) {
     val isLostMode = state.device?.isLostMode == true
     val isExpired = state.access.isExpired
@@ -256,6 +258,21 @@ fun DashboardScreen(
                             Text("Sincronizar")
                         }
                     }
+                }
+
+                // Botao direto para indicar/compartilhar o app via WhatsApp
+                Button(
+                    onClick = onShareAppWhatsApp,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF25D366),
+                        contentColor = Color(0xFF052E16),
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text("Compartilhar App no WhatsApp", fontWeight = FontWeight.Bold)
                 }
             }
         }

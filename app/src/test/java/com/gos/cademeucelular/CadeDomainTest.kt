@@ -257,4 +257,61 @@ class CadeDomainTest {
         val safe = com.gos.cademeucelular.data.LinkPhishingScanner.analyze("https://nubank.com.br")
         assertEquals(com.gos.cademeucelular.data.LinkRiskLevel.SAFE, safe?.riskLevel)
     }
+
+    @Test
+    fun smsCleanerEngine_classifiesOtpSpamPhishingAndPreservesRecentMessages() {
+        val now = 1_750_000_000_000L
+        val twoDaysAgo = now - TimeUnit.DAYS.toMillis(2)
+        val twoHoursAgo = now - TimeUnit.HOURS.toMillis(2)
+        val twentyDaysAgo = now - TimeUnit.DAYS.toMillis(20)
+        val hundredDaysAgo = now - TimeUnit.DAYS.toMillis(100)
+
+        val oldOtp = com.gos.cademeucelular.data.SmsCleanerEngine.classifySms(
+            address = "28041",
+            body = "Seu código de verificação é 482910. Não compartilhe.",
+            dateMs = twoDaysAgo,
+            nowMs = now,
+        )
+        assertEquals(com.gos.cademeucelular.data.SmsJunkCategory.OTP_OLD, oldOtp.first)
+
+        val recentOtp = com.gos.cademeucelular.data.SmsCleanerEngine.classifySms(
+            address = "28041",
+            body = "Seu código de verificação é 482910.",
+            dateMs = twoHoursAgo,
+            nowMs = now,
+        )
+        assertEquals(com.gos.cademeucelular.data.SmsJunkCategory.OTHER, recentOtp.first)
+
+        val phishing = com.gos.cademeucelular.data.SmsCleanerEngine.classifySms(
+            address = "5511999999999",
+            body = "Correios: taxa pendente pague em https://correios-taxa-pix.xyz/pagar",
+            dateMs = twoHoursAgo,
+            nowMs = now,
+        )
+        assertEquals(com.gos.cademeucelular.data.SmsJunkCategory.PHISHING, phishing.first)
+
+        val promo = com.gos.cademeucelular.data.SmsCleanerEngine.classifySms(
+            address = "4004",
+            body = "Promoção relâmpago! Aproveite 50% de desconto na recarga hoje.",
+            dateMs = twoHoursAgo,
+            nowMs = now,
+        )
+        assertEquals(com.gos.cademeucelular.data.SmsJunkCategory.PROMO_SPAM, promo.first)
+
+        val oldShort = com.gos.cademeucelular.data.SmsCleanerEngine.classifySms(
+            address = "30130",
+            body = "Sua compra foi confirmada no estabelecimento.",
+            dateMs = twentyDaysAgo,
+            nowMs = now,
+        )
+        assertEquals(com.gos.cademeucelular.data.SmsJunkCategory.SHORTCODE_OLD, oldShort.first)
+
+        val ancient = com.gos.cademeucelular.data.SmsCleanerEngine.classifySms(
+            address = "+5535998281406",
+            body = "Oi, tudo bem? Cheguei em casa.",
+            dateMs = hundredDaysAgo,
+            nowMs = now,
+        )
+        assertEquals(com.gos.cademeucelular.data.SmsJunkCategory.OLD_MESSAGES, ancient.first)
+    }
 }

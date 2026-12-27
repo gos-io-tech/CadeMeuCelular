@@ -26,7 +26,9 @@ import java.util.concurrent.TimeUnit
  * e validacao de assinatura Google Play via backend Vercel.
  */
 class CadeRepository {
-    private val auth: FirebaseAuth = Firebase.auth
+    private val auth: FirebaseAuth = Firebase.auth.apply {
+        setLanguageCode("pt-BR")
+    }
     private val db: FirebaseFirestore = Firebase.firestore
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
@@ -261,6 +263,7 @@ class CadeRepository {
     }
 
     suspend fun sendPasswordReset(email: String) {
+        auth.setLanguageCode("pt-BR")
         auth.sendPasswordResetEmail(email.trim().lowercase()).await()
     }
 

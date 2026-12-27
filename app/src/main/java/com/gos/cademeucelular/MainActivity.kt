@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.core.content.FileProvider
 import com.gos.cademeucelular.data.GalleryMediaItem
+import com.gos.cademeucelular.data.SmsCleanerEngine
 import com.gos.cademeucelular.data.StorageCleanerEngine
 import com.gos.cademeucelular.service.ApkUpdateManager
 import com.gos.cademeucelular.service.CadeDeviceAdminReceiver
@@ -170,6 +171,26 @@ private fun CadeAppShell(
         contract = ActivityResultContracts.GetContent(),
     ) { uri ->
         if (uri != null) viewModel.saveInvoicePhotoFromUri(uri)
+    }
+
+    val readSmsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        viewModel.refreshPermissions()
+        if (granted) {
+            viewModel.scanSmsMessages()
+        } else {
+            viewModel.showStatusMessage("Permissao de leitura de SMS nao concedida.")
+        }
+    }
+
+    val defaultSmsRoleLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) {
+        viewModel.refreshPermissions()
+        if (SmsCleanerEngine.isDefaultSmsApp(activity)) {
+            viewModel.showStatusMessage("Exclusao direta ativada! Agora toque em Excluir e depois restaure seu app de SMS.")
+        }
     }
 
     LaunchedEffect(state.statusMessage, state.errorMessage) {
@@ -347,6 +368,9 @@ private fun CadeAppShell(
                             viewModel.downloadAndInstallApkUpdate()
                         }
                     },
+                    onShareAppWhatsApp = {
+                        shareAppViaWhatsApp(activity, state.appConfig)
+                    },
                 )
 
                 1 -> HealthAndCleanerScreen(
@@ -394,6 +418,32 @@ private fun CadeAppShell(
                     },
                     onScanDeadFiles = viewModel::scanDeadFiles,
                     onDeleteDeadFiles = viewModel::deleteDeadFiles,
+                    onRequestReadSmsPermission = {
+                        readSmsPermissionLauncher.launch(Manifest.permission.READ_SMS)
+                    },
+                    onRequestDefaultSmsRole = {
+                        viewModel.rememberPreviousDefaultSmsPackage()
+                        val intent = SmsCleanerEngine.createRequestDefaultSmsIntent(activity)
+                        if (intent != null) {
+                            runCatching { defaultSmsRoleLauncher.launch(intent) }.onFailure {
+                                viewModel.showStatusMessage("Nao foi possivel abrir o seletor de app de SMS padrao.")
+                            }
+                        }
+                    },
+                    onRestoreDefaultSmsApp = {
+                        val intent = SmsCleanerEngine.createRestoreDefaultSmsIntent(
+                            context = activity,
+                            previousPackage = state.previousDefaultSmsPackage,
+                        )
+                        runCatching { defaultSmsRoleLauncher.launch(intent) }.onFailure {
+                            runCatching { activity.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
+                        }
+                    },
+                    onScanSms = viewModel::scanSmsMessages,
+                    onDeleteSms = viewModel::deleteSmsMessages,
+                    onOpenSmsThread = { address ->
+                        runCatching { activity.startActivity(SmsCleanerEngine.createOpenSmsThreadIntent(address)) }
+                    },
                     onAnalyzeLink = viewModel::analyzeSuspiciousLink,
                 )
 
@@ -477,6 +527,65 @@ private fun CadeAppShell(
                     onSignOut = viewModel::signOut,
                 )
             }
+        }
+    }
+}
+
+private fun shareAppViaWhatsApp(
+    activity: MainActivity,
+    config: com.gos.cademeucelular.data.AppConfig,
+) {
+    val downloadLink = config.apkDownloadUrl.ifBlank {
+        config.webPanelUrl.ifBlank { "https://cademeucelular.vercel.app" }
+    }
+    val panelLink = config.webPanelUrl.ifBlank { "https://cademeucelular.vercel.app" }
+    val message = buildString {
+        appendLine("📱 *Cadê Meu Celular?* — Proteção Anti-Roubo + Limpeza Inteligente")
+        appendLine()
+        appendLine("🔊 Faz o celular tocar no volume MÁXIMO mesmo no silencioso (pela Web, por SMS sem internet, pelo WhatsApp ou batendo palmas!)")
+        appendLine("📍 Localiza no Google Maps + Modo Perdido + Alarme de carregador com PIN")
+        appendLine("🧹 Limpa Galeria, Apps esquecidos, Arquivos mortos e SMS spam + Detector de golpes")
+        appendLine()
+        appendLine("🎁 7 dias grátis para testar!")
+        appendLine("🔗 Baixar / Acessar: $downloadLink")
+        if (downloadLink != panelLink) {
+            appendLine("🌐 Painel Web: $panelLink")
+        }
+    }
+
+    val waPackages = listOf("com.whatsapp", "com.whatsapp.w4b")
+    for (pkg in waPackages) {
+        val waIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            `package` = pkg
+            putExtra(Intent.EXTRA_TEXT, message)
+        }
+        if (waIntent.resolveActivity(activity.packageManager) != null) {
+            runCatching {
+                activity.startActivity(waIntent)
+                return
+            }
+        }
+    }
+
+    // Fallback 1: link wa.me (abre WhatsApp se instalado ou WhatsApp Web)
+    val waMeUri = Uri.parse("https://wa.me/").buildUpon()
+        .appendQueryParameter("text", message)
+        .build()
+    val openedWaMe = runCatching {
+        activity.startActivity(Intent(Intent.ACTION_VIEW, waMeUri))
+        true
+    }.getOrDefault(false)
+
+    if (!openedWaMe) {
+        // Fallback 2: chooser padrao do Android
+        val share = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Cadê Meu Celular? — App Anti-Roubo e Limpeza")
+            putExtra(Intent.EXTRA_TEXT, message)
+        }
+        runCatching {
+            activity.startActivity(Intent.createChooser(share, "Compartilhar Cadê Meu Celular?"))
         }
     }
 }

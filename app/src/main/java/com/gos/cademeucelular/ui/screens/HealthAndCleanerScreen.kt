@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -80,6 +81,7 @@ import com.gos.cademeucelular.data.DeviceHealthAnalyzer
 import com.gos.cademeucelular.data.GalleryFilter
 import com.gos.cademeucelular.data.GalleryMediaItem
 import com.gos.cademeucelular.data.LinkRiskLevel
+import com.gos.cademeucelular.data.SmsJunkCategory
 import com.gos.cademeucelular.data.StorageCleanerEngine
 import com.gos.cademeucelular.ui.theme.AmberWarn
 import com.gos.cademeucelular.ui.theme.BgCard
@@ -91,6 +93,8 @@ import com.gos.cademeucelular.ui.theme.TextPrimary
 import com.gos.cademeucelular.ui.theme.TextSecondary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -99,6 +103,7 @@ enum class CleanerSubTab(val label: String) {
     GALLERY("Galeria"),
     APPS("Apps"),
     FILES("Arquivos"),
+    SMS("Limpar SMS"),
     LINKS("Anti-Golpe"),
 }
 
@@ -120,6 +125,12 @@ fun HealthAndCleanerScreen(
     onOpenAllFilesSettings: () -> Unit,
     onScanDeadFiles: () -> Unit,
     onDeleteDeadFiles: (List<String>) -> Unit,
+    onRequestReadSmsPermission: () -> Unit,
+    onRequestDefaultSmsRole: () -> Unit,
+    onRestoreDefaultSmsApp: () -> Unit,
+    onScanSms: () -> Unit,
+    onDeleteSms: (List<Long>) -> Unit,
+    onOpenSmsThread: (String) -> Unit,
     onAnalyzeLink: (String) -> Unit,
 ) {
     var activeSubTab by remember(initialSubTab) { mutableStateOf(initialSubTab) }
@@ -143,6 +154,9 @@ fun HealthAndCleanerScreen(
             CleanerSubTab.FILES -> if (state.permissions.hasAllFilesAccess && state.deadFiles.isEmpty()) {
                 onScanDeadFiles()
             }
+            CleanerSubTab.SMS -> if (state.permissions.hasReadSms && state.smsScan.scannedAtMs == 0L) {
+                onScanSms()
+            }
             CleanerSubTab.LINKS -> Unit
         }
     }
@@ -153,7 +167,7 @@ fun HealthAndCleanerScreen(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Chips de navegacao entre as 5 ferramentas
+        // Chips de navegacao entre as 6 ferramentas
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -200,6 +214,15 @@ fun HealthAndCleanerScreen(
                     onOpenAllFilesSettings = onOpenAllFilesSettings,
                     onScan = onScanDeadFiles,
                     onDeleteSelected = onDeleteDeadFiles,
+                )
+                CleanerSubTab.SMS -> SmsCleanerTabContent(
+                    state = state,
+                    onRequestReadSmsPermission = onRequestReadSmsPermission,
+                    onRequestDefaultSmsRole = onRequestDefaultSmsRole,
+                    onRestoreDefaultSmsApp = onRestoreDefaultSmsApp,
+                    onScan = onScanSms,
+                    onDeleteSelected = onDeleteSms,
+                    onOpenSmsThread = onOpenSmsThread,
                 )
                 CleanerSubTab.LINKS -> LinkScannerTabContent(
                     state = state,
@@ -869,6 +892,335 @@ private fun LinkScannerTabContent(
                         res.reasons.forEach { r ->
                             Text("• $r", color = TextPrimary, fontSize = 12.sp, lineHeight = 16.sp)
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmsCleanerTabContent(
+    state: CadeUiState,
+    onRequestReadSmsPermission: () -> Unit,
+    onRequestDefaultSmsRole: () -> Unit,
+    onRestoreDefaultSmsApp: () -> Unit,
+    onScan: () -> Unit,
+    onDeleteSelected: (List<Long>) -> Unit,
+    onOpenSmsThread: (String) -> Unit,
+) {
+    val scan = state.smsScan
+    var selectedCategory by remember { mutableStateOf<SmsJunkCategory?>(null) } // null = Recomendados
+    var showAll by remember { mutableStateOf(false) }
+
+    val filteredItems = remember(scan.items, selectedCategory, showAll) {
+        when {
+            selectedCategory != null -> scan.items.filter { it.category == selectedCategory }
+            showAll -> scan.items
+            else -> scan.items.filter { it.isRecommendedDelete }
+        }
+    }
+
+    val selectedIds = remember(scan.scannedAtMs) {
+        mutableStateListOf<Long>().apply {
+            addAll(scan.items.filter { it.isRecommendedDelete }.map { it.id })
+        }
+    }
+
+    val fmt = remember { SimpleDateFormat("dd/MM/yy HH:mm", Locale("pt", "BR")) }
+
+    Surface(shape = RoundedCornerShape(18.dp), color = BgCard, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Sms, contentDescription = null, tint = CyanAccent)
+                    Text("Limpador de Mensagens SMS", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                }
+                if (state.totalSmsDeletedSession > 0) {
+                    Text(
+                        text = "-${state.totalSmsDeletedSession} SMS",
+                        color = EmeraldPrimary,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+
+            Text(
+                text = "Detecta automaticamente códigos OTP vencidos (>24h), promoções/operadoras, links suspeitos de golpe, remetentes curtos e SMS antigos (>90 dias) para limpar sua caixa em lote.",
+                color = TextSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+            )
+
+            if (!state.permissions.hasReadSms) {
+                Button(
+                    onClick = onRequestReadSmsPermission,
+                    colors = ButtonDefaults.buttonColors(containerColor = CyanAccent, contentColor = Color(0xFF042F2E)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Liberar Leitura de SMS", fontWeight = FontWeight.Bold)
+                }
+                return@Column
+            }
+
+            // Status do papel temporario de SMS (exigido pelo Android para apagar SMS em lote)
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = if (state.permissions.isDefaultSmsApp) EmeraldPrimary.copy(alpha = 0.16f) else AmberWarn.copy(alpha = 0.14f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (state.permissions.isDefaultSmsApp) {
+                        Text(
+                            text = "Exclusão direta ativada (SMS temporário)",
+                            color = EmeraldPrimary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                        )
+                        Text(
+                            text = "Você já pode apagar os SMS selecionados em 1 toque. Ao terminar a limpeza, restaure seu app de Mensagens padrão.",
+                            color = TextSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                        )
+                        OutlinedButton(
+                            onClick = onRestoreDefaultSmsApp,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Restaurar App de SMS Padrão", color = CyanAccent, fontWeight = FontWeight.SemiBold)
+                        }
+                    } else {
+                        Text(
+                            text = "Para apagar SMS direto por aqui:",
+                            color = AmberWarn,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                        )
+                        Text(
+                            text = "O Android só libera exclusão de SMS para o app de SMS padrão. Ative temporariamente, limpe tudo em 1 toque e depois restaure o Google Mensagens.",
+                            color = TextSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                        )
+                        Button(
+                            onClick = onRequestDefaultSmsRole,
+                            colors = ButtonDefaults.buttonColors(containerColor = AmberWarn, contentColor = Color(0xFF1F1300)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Ativar Exclusão Direta (SMS Temporário)", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onScan,
+                    enabled = !state.isCleanerBusy,
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary, contentColor = Color(0xFF042F2E)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text(if (state.isCleanerBusy) "Analisando..." else "Analisar SMS", fontWeight = FontWeight.Bold)
+                }
+                if (selectedIds.isNotEmpty()) {
+                    Button(
+                        onClick = { onDeleteSelected(selectedIds.toList()) },
+                        enabled = !state.isCleanerBusy && state.permissions.isDefaultSmsApp,
+                        colors = ButtonDefaults.buttonColors(containerColor = CrimsonAlert, contentColor = Color.White),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text("Excluir (${selectedIds.size})", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            if (scan.totalScanned > 0) {
+                Text(
+                    text = "${scan.totalScanned} SMS lidos • ${scan.recommendedDeleteCount} dispensáveis (OTP: ${scan.otpCount} • Spam: ${scan.promoCount} • Golpe: ${scan.phishingCount} • Auto: ${scan.shortcodeOldCount} • Antigos: ${scan.oldCount})",
+                    color = CyanAccent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+
+                // Filtros por categoria
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    FilterChip(
+                        selected = selectedCategory == null && !showAll,
+                        onClick = {
+                            selectedCategory = null
+                            showAll = false
+                        },
+                        label = { Text("Dispensáveis (${scan.recommendedDeleteCount})", fontSize = 11.sp) },
+                    )
+                    FilterChip(
+                        selected = selectedCategory == SmsJunkCategory.OTP_OLD,
+                        onClick = { selectedCategory = SmsJunkCategory.OTP_OLD },
+                        label = { Text("OTP (${scan.otpCount})", fontSize = 11.sp) },
+                    )
+                    FilterChip(
+                        selected = selectedCategory == SmsJunkCategory.PROMO_SPAM,
+                        onClick = { selectedCategory = SmsJunkCategory.PROMO_SPAM },
+                        label = { Text("Spam (${scan.promoCount})", fontSize = 11.sp) },
+                    )
+                    FilterChip(
+                        selected = selectedCategory == SmsJunkCategory.PHISHING,
+                        onClick = { selectedCategory = SmsJunkCategory.PHISHING },
+                        label = { Text("Golpe (${scan.phishingCount})", fontSize = 11.sp) },
+                    )
+                    FilterChip(
+                        selected = selectedCategory == SmsJunkCategory.OLD_MESSAGES,
+                        onClick = { selectedCategory = SmsJunkCategory.OLD_MESSAGES },
+                        label = { Text("Antigos (${scan.oldCount})", fontSize = 11.sp) },
+                    )
+                    FilterChip(
+                        selected = selectedCategory == null && showAll,
+                        onClick = {
+                            selectedCategory = null
+                            showAll = true
+                        },
+                        label = { Text("Todos (${scan.totalScanned})", fontSize = 11.sp) },
+                    )
+                }
+
+                // Selecionar / Desmarcar todos do filtro atual
+                if (filteredItems.isNotEmpty()) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                filteredItems.forEach { if (it.id !in selectedIds) selectedIds.add(it.id) }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Marcar filtro (${filteredItems.size})", fontSize = 11.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { selectedIds.clear() },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Desmarcar todos", fontSize = 11.sp)
+                        }
+                    }
+                }
+
+                if (filteredItems.isEmpty()) {
+                    Text(
+                        text = "Nenhuma mensagem nesta categoria — sua caixa de SMS está limpa!",
+                        color = EmeraldPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                } else {
+                    filteredItems.take(60).forEach { item ->
+                        val checked = item.id in selectedIds
+                        val badgeColor = when (item.category) {
+                            SmsJunkCategory.PHISHING -> CrimsonAlert
+                            SmsJunkCategory.PROMO_SPAM -> AmberWarn
+                            SmsJunkCategory.OTP_OLD -> CyanAccent
+                            SmsJunkCategory.SHORTCODE_OLD, SmsJunkCategory.OLD_MESSAGES -> TextSecondary
+                            SmsJunkCategory.OTHER -> EmeraldPrimary
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = BgCardElevated,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { isChecked ->
+                                        if (isChecked) {
+                                            if (item.id !in selectedIds) selectedIds.add(item.id)
+                                        } else {
+                                            selectedIds.remove(item.id)
+                                        }
+                                    },
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = item.address,
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Spacer(Modifier.size(6.dp))
+                                        Text(
+                                            text = "${item.category.badge} • ${fmt.format(Date(item.dateMs))}",
+                                            color = badgeColor,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                    Text(
+                                        text = item.body.replace("\n", " ").trim(),
+                                        color = TextSecondary,
+                                        fontSize = 12.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = item.reason,
+                                            color = badgeColor.copy(alpha = 0.9f),
+                                            fontSize = 10.sp,
+                                            modifier = Modifier.weight(1f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (!state.permissions.isDefaultSmsApp) {
+                                            androidx.compose.material3.TextButton(
+                                                onClick = { onOpenSmsThread(item.address) },
+                                            ) {
+                                                Text("Abrir", color = CyanAccent, fontSize = 11.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (filteredItems.size > 60) {
+                        Text(
+                            text = "Mostrando as 60 primeiras de ${filteredItems.size} mensagens filtradas (o botão Excluir remove todas as marcadas).",
+                            color = TextSecondary,
+                            fontSize = 11.sp,
+                        )
                     }
                 }
             }

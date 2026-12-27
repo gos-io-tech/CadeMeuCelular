@@ -26,31 +26,31 @@ function buildRescueKitEmail({ displayName, email, panelUrl = "https://cademeuce
   const loginLink = `${cleanPanel}/?email=${encodeURIComponent(cleanEmail)}`;
   const resetLink = `${cleanPanel}/?email=${encodeURIComponent(cleanEmail)}#recuperar`;
 
-  const subject = "Kit de Resgate — Cade Meu Celular? (Guarde este e-mail)";
+  const subject = "Kit de Resgate — Cadê Meu Celular? (Guarde este e-mail)";
 
   const text = [
-    `Ola, ${String(displayName || "").trim() || "cliente"}!`,
+    `Olá, ${String(displayName || "").trim() || "cliente"}!`,
     "",
-    "Sua protecao no Cade Meu Celular? esta ativa. Guarde este e-mail — ele facilita encontrar ou bloquear seu celular a partir de qualquer computador ou celular de um amigo.",
+    "Sua proteção no Cadê Meu Celular? está ativa. Guarde este e-mail — ele facilita encontrar ou bloquear seu celular a partir de qualquer computador ou celular de um amigo.",
     "",
     `Painel de Resgate Web: ${loginLink}`,
     `Seu e-mail de acesso: ${cleanEmail}`,
     "",
     "Esqueceu a senha na hora do desespero?",
     `Recupere o acesso em 1 clique: ${resetLink}`,
-    "(Por seguranca anti-roubo, nunca enviamos sua senha em texto puro por e-mail.)",
+    "(Por segurança anti-roubo, nunca enviamos sua senha em texto puro por e-mail.)",
     "",
     "Como resgatar seu celular rapidamente:",
-    `1. Pela internet (PC ou celular de um amigo): acesse ${cleanPanel} com seu e-mail para tocar a sirene no maximo (mesmo no silencioso), localizar no Google Maps, exibir mensagem ou bloquear a tela.`,
-    "2. Sem internet (SMS offline): peca a um amigo enviar SMS com CadeMeuCelular_bip_SEUPIN (toca sirene) ou localizar SEUPIN (responde GPS).",
+    `1. Pela internet (PC ou celular de um amigo): acesse ${cleanPanel} com seu e-mail para tocar a sirene no máximo (mesmo no silencioso), localizar no Google Maps, exibir mensagem ou bloquear a tela.`,
+    "2. Sem internet (SMS offline): peça a um amigo enviar SMS com CadeMeuCelular_bip_SEUPIN (toca sirene) ou localizar SEUPIN (responde GPS).",
     "3. Pelo WhatsApp: com o gatilho local ativado no app, qualquer amigo pode mandar o comando com seu PIN direto para o seu WhatsApp.",
     "",
-    "Planos Pix disponiveis no app apos os 7 dias gratis:",
-    "- Acao Unica (24 horas): R$ 20,00",
+    "Planos Pix disponíveis no app após os 7 dias grátis:",
+    "- Ação Única (validade de 24 horas): R$ 20,00",
     "- Individual (1 ano / 1 conta): R$ 50,00",
-    "- Familiar (1 ano / ate 3 contas): R$ 70,00",
+    "- Familiar (1 ano / até 3 contas): R$ 70,00",
     "",
-    "Equipe GOS Apps — Cade Meu Celular?",
+    "Equipe GOS Apps — Cadê Meu Celular?",
   ].join("\n");
 
   const html = `<!doctype html>
@@ -182,6 +182,7 @@ async function sendEmail({ to, subject, text, html }, env = process.env) {
         subject,
         text,
         html,
+        headers: { "Content-Language": "pt-BR" },
       }),
     });
     const data = await resp.json().catch(() => ({}));
@@ -208,6 +209,7 @@ async function sendEmail({ to, subject, text, html }, env = process.env) {
     subject,
     text,
     html,
+    headers: { "Content-Language": "pt-BR" },
   });
 
   return { sent: true, provider: "smtp", id: String(info.messageId || "") };

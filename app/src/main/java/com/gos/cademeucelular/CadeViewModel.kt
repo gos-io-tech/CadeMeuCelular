@@ -37,6 +37,8 @@ import com.gos.cademeucelular.data.RemoteCommandType
 import com.gos.cademeucelular.data.SecurityAlert
 import com.gos.cademeucelular.data.StorageCleanerEngine
 import com.gos.cademeucelular.data.SubscriptionAccessState
+import com.gos.cademeucelular.data.SmsCleanerEngine
+import com.gos.cademeucelular.data.SmsScanSummary
 import com.gos.cademeucelular.data.UserProfile
 import com.gos.cademeucelular.service.AlarmController
 import com.gos.cademeucelular.service.AntiTouchChargerService
@@ -71,6 +73,8 @@ data class PermissionChecklist(
     val hasUsageStats: Boolean = false,
     val hasAllFilesAccess: Boolean = false,
     val canInstallApks: Boolean = false,
+    val hasReadSms: Boolean = false,
+    val isDefaultSmsApp: Boolean = false,
 ) {
     val completedCount: Int
         get() = listOf(hasFineLocation, hasBackgroundLocation, hasNotifications, hasDeviceAdmin).count { it }
@@ -116,6 +120,9 @@ data class CadeUiState(
     val totalBytesFreedSession: Long = 0L,
     val unusedApps: List<InstalledAppItem> = emptyList(),
     val deadFiles: List<DeadFileItem> = emptyList(),
+    val smsScan: SmsScanSummary = SmsScanSummary(),
+    val previousDefaultSmsPackage: String? = null,
+    val totalSmsDeletedSession: Int = 0,
     val lastLinkScan: LinkScanResult? = null,
     val billing: SubscriptionBillingState = SubscriptionBillingState(),
     val activePixCharge: PixChargeResult? = null,
@@ -245,6 +252,8 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
         val hasUsage = StorageCleanerEngine.hasUsageStatsPermission(appContext)
         val hasAllFiles = StorageCleanerEngine.hasAllFilesAccess()
         val canInstall = ApkUpdateManager.canRequestPackageInstalls(appContext)
+        val hasReadSms = SmsCleanerEngine.hasReadSmsPermission(appContext)
+        val isDefaultSms = SmsCleanerEngine.isDefaultSmsApp(appContext)
         val invoiceFileExists = prefs.invoicePhotoPath.isNotBlank() && File(prefs.invoicePhotoPath).exists()
 
         _uiState.update {
@@ -263,6 +272,8 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
                     hasUsageStats = hasUsage,
                     hasAllFilesAccess = hasAllFiles,
                     canInstallApks = canInstall,
+                    hasReadSms = hasReadSms,
+                    isDefaultSmsApp = isDefaultSms,
                 ),
                 hasInvoicePhoto = invoiceFileExists,
                 batteryAlertTargetPercent = prefs.batteryAlertTargetPercent,
@@ -913,6 +924,67 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         _uiState.update { it.copy(lastLinkScan = result, errorMessage = null) }
+    }
+
+    fun rememberPreviousDefaultSmsPackage() {
+        val current = SmsCleanerEngine.getCurrentDefaultSmsPackage(appContext)
+        if (!current.isNullOrBlank() && current != appContext.packageName) {
+            _uiState.update { it.copy(previousDefaultSmsPackage = current) }
+        }
+    }
+
+    fun scanSmsMessages() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCleanerBusy = true, errorMessage = null) }
+            val summary = withContext(Dispatchers.IO) { SmsCleanerEngine.scanSms(appContext) }
+            _uiState.update {
+                it.copy(
+                    smsScan = summary,
+                    isCleanerBusy = false,
+                    statusMessage = when {
+                        !SmsCleanerEngine.hasReadSmsPermission(appContext) ->
+                            "Conceda permissao de leitura de SMS para analisar sua caixa de mensagens."
+                        summary.totalScanned == 0 ->
+                            "Nenhum SMS encontrado na caixa de mensagens."
+                        summary.recommendedDeleteCount == 0 ->
+                            "${summary.totalScanned} SMS analisados — nenhum lixo/spam encontrado!"
+                        else ->
+                            "${summary.recommendedDeleteCount} SMS dispensaveis encontrados de ${summary.totalScanned} analisados."
+                    },
+                )
+            }
+        }
+    }
+
+    fun deleteSmsMessages(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        if (!SmsCleanerEngine.isDefaultSmsApp(appContext)) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = "Ative o modo 'SMS temporario' acima para que o Android libere a exclusao direta das mensagens.",
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCleanerBusy = true, errorMessage = null) }
+            val deletedCount = withContext(Dispatchers.IO) {
+                SmsCleanerEngine.deleteSmsMessages(appContext, ids)
+            }
+            val refreshed = withContext(Dispatchers.IO) { SmsCleanerEngine.scanSms(appContext) }
+            _uiState.update { state ->
+                state.copy(
+                    smsScan = refreshed,
+                    isCleanerBusy = false,
+                    totalSmsDeletedSession = state.totalSmsDeletedSession + deletedCount,
+                    statusMessage = if (deletedCount > 0) {
+                        "$deletedCount SMS excluido(s)! Quando terminar, toque em 'Restaurar app de SMS padrao'."
+                    } else {
+                        "Nenhum SMS pode ser excluido. Verifique se o CadeMeuCelular esta como app de SMS temporario."
+                    },
+                )
+            }
+        }
     }
 
     fun launchSubscription(activity: Activity, isFamily: Boolean) {
