@@ -38,12 +38,31 @@ data class GalleryMediaItem(
     val isVideo: Boolean,
 )
 
+enum class AppUninstallRecommendation(
+    val badge: String,
+    val sortPriority: Int,
+) {
+    SAFE("Seguro para desinstalar", 0),
+    CAUTION("Avalie antes de remover", 1),
+    DO_NOT_UNINSTALL("Não recomendado remover", 2),
+}
+
 data class InstalledAppItem(
     val packageName: String,
     val appName: String,
     val apkSizeBytes: Long,
     val lastUsedMs: Long,
     val daysSinceLastUse: Int,
+    val isSystemApp: Boolean = false,
+    val recommendation: AppUninstallRecommendation = AppUninstallRecommendation.SAFE,
+    val recommendationReason: String = "",
+)
+
+data class LauncherGuideInfo(
+    val launcherName: String,
+    val launcherPackage: String,
+    val tipTitle: String,
+    val steps: List<String>,
 )
 
 enum class DeadFileCategory(val label: String) {
@@ -196,12 +215,197 @@ object StorageCleanerEngine {
         return runCatching { context.contentResolver.delete(uri, null, null) > 0 }.getOrDefault(false)
     }
 
-    /** Lista apps instalados pelo usuario ordenados por tempo sem abrir e tamanho (estilo Tinder). */
+    private val criticalSystemPrefixes = listOf(
+        "com.android.",
+        "com.google.android.gms",
+        "com.google.android.gsf",
+        "com.google.android.webview",
+        "com.google.android.packageinstaller",
+        "com.google.android.permissioncontroller",
+        "com.google.android.dialer",
+        "com.google.android.contacts",
+        "com.google.android.apps.messaging",
+        "com.google.android.inputmethod",
+        "com.google.android.deskclock",
+        "com.google.android.calendar",
+        "com.google.android.setupwizard",
+        "com.sec.android.",
+        "com.samsung.android.incallui",
+        "com.samsung.android.messaging",
+        "com.samsung.android.dialer",
+        "com.samsung.android.contacts",
+        "com.samsung.android.honeyboard",
+        "com.miui.",
+        "com.xiaomi.account",
+        "com.motorola.camera",
+        "com.touchtype.swiftkey",
+    )
+
+    private val auth2faKeywords = listOf(
+        "authenticator",
+        "authy",
+        "bitwarden",
+        "1password",
+        "onepassword",
+        "keepass",
+        "lastpass",
+        "dashlane",
+        "nordpass",
+        "protonpass",
+        "duo.mobile",
+        "okta.verify",
+        "yubico",
+        "aegis",
+    )
+
+    private val securityAppKeywords = listOf(
+        "cademeucelular",
+        "findmydevice",
+        "findmymobile",
+        "google.android.apps.adm",
+        "kaspersky",
+        "bitdefender",
+        "eset",
+        "norton",
+        "avast",
+        "malwarebytes",
+        "cerberus",
+    )
+
+    private val bankAndGovKeywords = listOf(
+        "gov.br",
+        "govbr",
+        "serpro",
+        "nubank",
+        "nu.production",
+        "itau",
+        "bradesco",
+        "santander",
+        "bb.android",
+        "bancodobrasil",
+        "caixa",
+        "bancointer",
+        "intermedium",
+        "c6bank",
+        "picpay",
+        "mercadopago",
+        "pagseguro",
+        "pagbank",
+        "sicredi",
+        "sicoob",
+        "btgpactual",
+        "xp.investimentos",
+        "stone",
+        "neon",
+        "banrisul",
+        "safra",
+        "serasa",
+        "fgts",
+        "meu_inss",
+        "meuinss",
+        "detran",
+        "carteiradigital",
+        "receitafederal",
+        "etitulo",
+        "conectesus",
+        "meusus",
+        "walletnf",
+        "google.android.apps.walletnfcrel",
+        "paypal",
+    )
+
+    private val communicationAndCloudKeywords = listOf(
+        "whatsapp",
+        "telegram",
+        "signal",
+        "google.android.gm",
+        "outlook",
+        "protonmail",
+        "yahoo.mobile.client.android.mail",
+        "google.android.apps.docs",
+        "google.android.apps.photos",
+        "onedrive",
+        "dropbox",
+        "mega.privacy",
+        "microsoft.teams",
+        "zoom.us",
+        "slack",
+    )
+
+    /**
+     * Classifica se um app e seguro para desinstalar, requer atencao ou nao deve ser removido.
+     * Funcao pura para facilitar testes unitarios.
+     */
+    fun classifyAppForUninstall(
+        packageName: String,
+        appName: String,
+        isSystemApp: Boolean,
+        hasUsageStats: Boolean,
+        daysSinceLastUse: Int,
+    ): Pair<AppUninstallRecommendation, String> {
+        val pkg = packageName.lowercase(Locale.ROOT)
+        val name = appName.lowercase(Locale.ROOT)
+        val combined = "$pkg $name"
+
+        if (criticalSystemPrefixes.any { pkg.startsWith(it) } ||
+            pkg == "com.android.vending" ||
+            (isSystemApp && (name.contains("telefone") || name.contains("configura") || name.contains("mensagens") || name.contains("teclado") || name.contains("câmera") || name.contains("camera") || name.contains("relógio") || name.contains("relogio") || name.contains("contatos")))
+        ) {
+            return AppUninstallRecommendation.DO_NOT_UNINSTALL to
+                "App essencial do sistema Android — remover pode afetar o funcionamento do celular."
+        }
+
+        if (auth2faKeywords.any { combined.contains(it) }) {
+            return AppUninstallRecommendation.DO_NOT_UNINSTALL to
+                "Autenticador 2FA ou cofre de senhas — remover sem backup pode bloquear suas contas."
+        }
+
+        if (securityAppKeywords.any { combined.contains(it) }) {
+            return AppUninstallRecommendation.DO_NOT_UNINSTALL to
+                "App de segurança / rastreamento — mantenha instalado para proteger o aparelho."
+        }
+
+        if (bankAndGovKeywords.any { combined.contains(it) }) {
+            return AppUninstallRecommendation.CAUTION to
+                "App bancário, carteira ou Gov.br — confirme se não precisa mais antes de remover."
+        }
+
+        if (communicationAndCloudKeywords.any { combined.contains(it) }) {
+            return AppUninstallRecommendation.CAUTION to
+                "Mensageiro, e-mail ou backup em nuvem — verifique suas conversas e arquivos antes."
+        }
+
+        if (isSystemApp) {
+            return AppUninstallRecommendation.CAUTION to
+                "App pré-instalado pelo fabricante — remover reverte atualizações ou recursos integrados."
+        }
+
+        if (hasUsageStats && daysSinceLastUse <= 14) {
+            val whenText = if (daysSinceLastUse == 0) "hoje" else "há $daysSinceLastUse dia(s)"
+            return AppUninstallRecommendation.CAUTION to
+                "Usado recentemente ($whenText) — confirme se realmente deseja desinstalar."
+        }
+
+        val safeReason = when {
+            !hasUsageStats ->
+                "App de terceiros (não essencial ao sistema). Ative Acesso de Uso para ver há quanto tempo não abre."
+            daysSinceLastUse >= 900 ->
+                "App de terceiros sem uso nos últimos 6 meses — seguro para desinstalar."
+            daysSinceLastUse >= 30 ->
+                "App de terceiros sem abrir há $daysSinceLastUse dias — seguro para desinstalar."
+            else ->
+                "App de terceiros sem uso há $daysSinceLastUse dias — não afeta o sistema."
+        }
+        return AppUninstallRecommendation.SAFE to safeReason
+    }
+
+    /** Lista apps instalados ordenados por seguranca de remocao, tempo sem abrir e tamanho (estilo Tinder). */
     suspend fun loadUnusedUserApps(context: Context, nowMs: Long = System.currentTimeMillis()): List<InstalledAppItem> =
         withContext(Dispatchers.IO) {
             val pm = context.packageManager
+            val hasUsage = hasUsageStatsPermission(context)
             val usageMap = mutableMapOf<String, Long>()
-            if (hasUsageStatsPermission(context)) {
+            if (hasUsage) {
                 val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
                 val start = nowMs - TimeUnit.DAYS.toMillis(180)
                 runCatching {
@@ -218,6 +422,8 @@ object StorageCleanerEngine {
                 val isUpdatedSystem = (info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
                 if (isSystem && !isUpdatedSystem) return@mapNotNull null
                 if (info.packageName == context.packageName) return@mapNotNull null
+                // Ignora componentes invisiveis sem icone de abertura (WebView, Play Services, bibliotecas do sistema)
+                if (pm.getLaunchIntentForPackage(info.packageName) == null) return@mapNotNull null
 
                 val label = runCatching { pm.getApplicationLabel(info).toString() }.getOrDefault(info.packageName)
                 val apkSize = runCatching { File(info.sourceDir).length() }.getOrDefault(0L)
@@ -227,21 +433,145 @@ object StorageCleanerEngine {
                 } else {
                     TimeUnit.MILLISECONDS.toDays((nowMs - lastUsed).coerceAtLeast(0L)).toInt()
                 }
+                val (recommendation, reason) = classifyAppForUninstall(
+                    packageName = info.packageName,
+                    appName = label,
+                    isSystemApp = isSystem || isUpdatedSystem,
+                    hasUsageStats = hasUsage,
+                    daysSinceLastUse = daysUnused,
+                )
                 InstalledAppItem(
                     packageName = info.packageName,
                     appName = label,
                     apkSizeBytes = apkSize,
                     lastUsedMs = lastUsed,
                     daysSinceLastUse = daysUnused,
+                    isSystemApp = isSystem || isUpdatedSystem,
+                    recommendation = recommendation,
+                    recommendationReason = reason,
                 )
             }.sortedWith(
-                compareByDescending<InstalledAppItem> { it.daysSinceLastUse }
+                compareBy<InstalledAppItem> { it.recommendation.sortPriority }
+                    .thenByDescending { it.daysSinceLastUse }
                     .thenByDescending { it.apkSizeBytes },
             )
         }
 
     fun createUninstallIntent(packageName: String): Intent =
         Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+    /** Detecta o Launcher ativo do smartphone e gera instrucoes sob medida para realinhar icones. */
+    fun detectActiveLauncher(context: Context): LauncherGuideInfo {
+        val pm = context.packageManager
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val resolved = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.resolveActivity(homeIntent, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+            }
+        }.getOrNull()
+        val pkg = resolved?.activityInfo?.packageName.orEmpty()
+        val label = resolved?.loadLabel(pm)?.toString().orEmpty()
+        return buildLauncherGuide(pkg, label)
+    }
+
+    /** Monta guia especifico do fabricante/launcher para fechar buracos na Tela Inicial (funcao pura/testavel). */
+    fun buildLauncherGuide(launcherPackage: String, launcherLabel: String): LauncherGuideInfo {
+        val pkg = launcherPackage.trim().lowercase(Locale.ROOT)
+        val displayName = launcherLabel.trim().ifBlank {
+            when {
+                pkg.contains("sec.android.app.launcher") -> "Samsung One UI"
+                pkg.contains("miui.home") || pkg.contains("globallauncher") -> "Xiaomi / POCO Launcher"
+                pkg.contains("motorola") -> "Moto App Launcher"
+                pkg.contains("nexuslauncher") -> "Pixel Launcher"
+                else -> "Tela Inicial (Launcher)"
+            }
+        }
+
+        return when {
+            pkg.contains("sec.android.app.launcher") -> LauncherGuideInfo(
+                launcherName = displayName,
+                launcherPackage = launcherPackage,
+                tipTitle = "Samsung One UI — Limpar páginas e realinhar",
+                steps = listOf(
+                    "Na Gaveta de Apps, toque nos 3 pontinhos (⋮) no topo > 'Limpar páginas' ou 'Ordenar' > 'Ordem alfabética' para fechar todos os buracos de uma vez.",
+                    "Na Tela Inicial, faça o movimento de pinça (junte dois dedos) para remover páginas que ficaram vazias.",
+                    "Toque em 'Abrir Configurações do Launcher' para ajustar a grade de ícones (ex.: 4x5 ou 5x5) e compactar melhor.",
+                ),
+            )
+            pkg.contains("miui.home") || pkg.contains("globallauncher") -> LauncherGuideInfo(
+                launcherName = displayName,
+                launcherPackage = launcherPackage,
+                tipTitle = "Xiaomi / POCO — Preencher espaços automaticamente",
+                steps = listOf(
+                    "Toque em 'Abrir Configurações do Launcher' abaixo (ou faça pinça na Tela Inicial > ⚙️ Configurações).",
+                    "Ative a opção 'Preencher células de apps desinstalados' — o celular passa a fechar buracos sozinho sempre que você desinstalar um app!",
+                    "Dica extra: na tela de edição (pinça), chacoalhe o celular para realinhar os ícones instantaneamente.",
+                ),
+            )
+            pkg.contains("motorola") -> LauncherGuideInfo(
+                launcherName = displayName,
+                launcherPackage = launcherPackage,
+                tipTitle = "Motorola — Organizar Tela Inicial",
+                steps = listOf(
+                    "Toque em 'Abrir Configurações do Launcher' (ou pressione um espaço vazio na Tela Inicial > 'Configurações da tela inicial').",
+                    "Ajuste a grade de ícones ou desative 'Adicionar ícones à tela inicial' para manter os novos apps apenas na gaveta.",
+                    "Arraste os ícones das últimas páginas para fechar espaços vazios — páginas totalmente vazias somem sozinhas.",
+                ),
+            )
+            pkg.contains("nexuslauncher") || pkg == "com.android.launcher3" -> LauncherGuideInfo(
+                launcherName = displayName,
+                launcherPackage = launcherPackage,
+                tipTitle = "Android / Pixel — Organizar Tela Inicial",
+                steps = listOf(
+                    "Toque em 'Abrir Configurações do Launcher' abaixo (ou segure na Tela Inicial > 'Configurações da tela inicial').",
+                    "Escolha a grade de ícones ideal e arraste os ícones das últimas telas para preencher os espaços vazios.",
+                    "Páginas que ficarem totalmente vazias são removidas automaticamente pelo Android.",
+                ),
+            )
+            else -> LauncherGuideInfo(
+                launcherName = displayName,
+                launcherPackage = launcherPackage,
+                tipTitle = "$displayName — Realinhar Tela Inicial",
+                steps = listOf(
+                    "Toque em 'Abrir Configurações do Launcher' abaixo ou pressione um espaço vazio na Tela Inicial.",
+                    "Procure por opções como 'Preencher células vazias', 'Limpar páginas' ou 'Ordenar em ordem alfabética'.",
+                    "Páginas que ficarem totalmente vazias somem automaticamente ao mover o último ícone.",
+                ),
+            )
+        }
+    }
+
+    /** Tenta abrir diretamente as Configuracoes do Launcher ativo (com fallback para Apps Padrao / Inicio). */
+    fun createLauncherSettingsIntent(context: Context, launcherPackage: String): Intent {
+        val pm = context.packageManager
+        if (launcherPackage.isNotBlank()) {
+            val prefsIntent = Intent(Intent.ACTION_APPLICATION_PREFERENCES).apply {
+                `package` = launcherPackage
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (prefsIntent.resolveActivity(pm) != null) {
+                return prefsIntent
+            }
+        }
+        val homeSettings = Intent(Settings.ACTION_HOME_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (homeSettings.resolveActivity(pm) != null) {
+            return homeSettings
+        }
+        return Intent(Settings.ACTION_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    fun createGoHomeIntent(): Intent =
+        Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_HOME)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
 

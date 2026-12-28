@@ -117,6 +117,8 @@ data class CadeUiState(
     val isCleanerBusy: Boolean = false,
     val selectedGalleryFilter: GalleryFilter = GalleryFilter.ALL,
     val galleryItems: List<GalleryMediaItem> = emptyList(),
+    val batchTrashSinglePrompt: Boolean = true,
+    val pendingTrashGalleryItems: List<GalleryMediaItem> = emptyList(),
     val totalBytesFreedSession: Long = 0L,
     val unusedApps: List<InstalledAppItem> = emptyList(),
     val deadFiles: List<DeadFileItem> = emptyList(),
@@ -788,9 +790,26 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
         return if (file.exists()) file else null
     }
 
+    // --- Controle de acesso aos recursos PRO (bloqueados no teste gratis; liberados em qualquer plano pago) ---
+
+    private fun requirePremiumToolsAccess(featureLabel: String, showError: Boolean = true): Boolean {
+        val access = _uiState.value.access
+        if (access.hasPremiumToolsAccess) return true
+        if (showError) {
+            val msg = if (access.isTrial) {
+                "$featureLabel é exclusivo dos planos Pix. No teste grátis apenas Encontrar Celular está liberado (ative a partir de R$ 20 / 24h)."
+            } else {
+                "Sua licença expirou. Ative um plano Pix para liberar $featureLabel."
+            }
+            _uiState.update { it.copy(errorMessage = msg) }
+        }
+        return false
+    }
+
     // --- Alerta de Carga (80%/100%) e Superaquecimento ---
 
     fun updateBatteryAlerts(targetPercent: Int, overheatEnabled: Boolean) {
+        if (!requirePremiumToolsAccess("Alertas de Bateria")) return
         prefs.batteryAlertTargetPercent = targetPercent
         prefs.batteryOverheatAlertEnabled = overheatEnabled
         _uiState.update {
@@ -798,7 +817,7 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
                 batteryAlertTargetPercent = targetPercent,
                 batteryOverheatAlertEnabled = overheatEnabled,
                 statusMessage = when (targetPercent) {
-                    80 -> "Alerta de bateria em 80% ativado (ajuda a preservar a vida util)."
+                    80 -> "Alerta de bateria em 80% ativado (ajuda a preservar a vida útil)."
                     100 -> "Alerta de carga completa (100%) ativado."
                     else -> "Alerta de porcentagem de carga desligado."
                 },
@@ -826,14 +845,14 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update {
                     it.copy(
                         apkDownloadProgress = null,
-                        statusMessage = "Download concluido! Confirme a instalacao da versao ${info.latestVersionName}.",
+                        statusMessage = "Download concluído! Confirme a instalação da versão ${info.latestVersionName}.",
                     )
                 }
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
                         apkDownloadProgress = null,
-                        errorMessage = err.message ?: "Erro ao baixar atualizacao APK.",
+                        errorMessage = err.message ?: "Erro ao baixar atualização APK.",
                     )
                 }
             }
@@ -843,6 +862,7 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
     // --- Raio-X / Saude, Galeria Tinder, Apps Tinder, Limpeza Profunda & Detector de Golpes ---
 
     fun refreshHealthReport() {
+        if (!requirePremiumToolsAccess("Raio-X da Saúde", showError = false)) return
         viewModelScope.launch {
             val report = withContext(Dispatchers.IO) { DeviceHealthAnalyzer.analyze(appContext) }
             _uiState.update { it.copy(healthReport = report) }
@@ -850,10 +870,55 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadGallery(filter: GalleryFilter) {
+        if (!requirePremiumToolsAccess("Limpa Galeria")) return
         viewModelScope.launch {
             _uiState.update { it.copy(selectedGalleryFilter = filter, isCleanerBusy = true) }
+            val queuedIds = _uiState.value.pendingTrashGalleryItems.mapTo(hashSetOf()) { it.id }
             val items = StorageCleanerEngine.loadGalleryItems(appContext, filter)
+                .filterNot { it.id in queuedIds }
             _uiState.update { it.copy(galleryItems = items, isCleanerBusy = false) }
+        }
+    }
+
+    fun setBatchTrashSinglePrompt(enabled: Boolean) {
+        _uiState.update { it.copy(batchTrashSinglePrompt = enabled) }
+    }
+
+    fun queueGalleryItemForTrash(item: GalleryMediaItem) {
+        _uiState.update { state ->
+            val alreadyQueued = state.pendingTrashGalleryItems.any { it.id == item.id }
+            state.copy(
+                galleryItems = state.galleryItems.filterNot { it.id == item.id },
+                pendingTrashGalleryItems = if (alreadyQueued) {
+                    state.pendingTrashGalleryItems
+                } else {
+                    state.pendingTrashGalleryItems + item
+                },
+            )
+        }
+    }
+
+    fun undoLastQueuedTrashItem() {
+        _uiState.update { state ->
+            val last = state.pendingTrashGalleryItems.lastOrNull() ?: return@update state
+            state.copy(
+                pendingTrashGalleryItems = state.pendingTrashGalleryItems.dropLast(1),
+                galleryItems = listOf(last) + state.galleryItems.filterNot { it.id == last.id },
+            )
+        }
+    }
+
+    fun completeBatchTrash(trashedItems: List<GalleryMediaItem>) {
+        if (trashedItems.isEmpty()) return
+        val trashedIds = trashedItems.mapTo(hashSetOf()) { it.id }
+        val freedBytes = trashedItems.sumOf { it.sizeBytes }
+        _uiState.update { state ->
+            state.copy(
+                galleryItems = state.galleryItems.filterNot { it.id in trashedIds },
+                pendingTrashGalleryItems = state.pendingTrashGalleryItems.filterNot { it.id in trashedIds },
+                totalBytesFreedSession = state.totalBytesFreedSession + freedBytes,
+                statusMessage = "${trashedItems.size} item(ns) movido(s) para a lixeira! +${StorageCleanerEngine.formatBytes(freedBytes)}",
+            )
         }
     }
 
@@ -861,12 +926,14 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { state ->
             state.copy(
                 galleryItems = state.galleryItems.filterNot { it.id == item.id },
+                pendingTrashGalleryItems = state.pendingTrashGalleryItems.filterNot { it.id == item.id },
                 totalBytesFreedSession = if (wasTrashed) state.totalBytesFreedSession + item.sizeBytes else state.totalBytesFreedSession,
             )
         }
     }
 
     fun loadUnusedApps() {
+        if (!requirePremiumToolsAccess("Desinstalador de Apps")) return
         viewModelScope.launch {
             _uiState.update { it.copy(isCleanerBusy = true) }
             val list = StorageCleanerEngine.loadUnusedUserApps(appContext)
@@ -881,6 +948,7 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun scanDeadFiles() {
+        if (!requirePremiumToolsAccess("Limpeza Profunda")) return
         viewModelScope.launch {
             _uiState.update { it.copy(isCleanerBusy = true, errorMessage = null) }
             val files = StorageCleanerEngine.scanDeadFiles()
@@ -900,6 +968,7 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteDeadFiles(paths: List<String>) {
+        if (!requirePremiumToolsAccess("Limpeza Profunda")) return
         if (paths.isEmpty()) return
         viewModelScope.launch {
             _uiState.update { it.copy(isCleanerBusy = true) }
@@ -910,7 +979,7 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
                     deadFiles = remaining,
                     isCleanerBusy = false,
                     totalBytesFreedSession = state.totalBytesFreedSession + result.second,
-                    statusMessage = "Limpeza concluida! ${result.first} item(ns) removido(s) — ${StorageCleanerEngine.formatBytes(result.second)} liberados.",
+                    statusMessage = "Limpeza concluída! ${result.first} item(ns) removido(s) — ${StorageCleanerEngine.formatBytes(result.second)} liberados.",
                 )
             }
             refreshHealthReport()
@@ -918,9 +987,10 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun analyzeSuspiciousLink(rawText: String) {
+        if (!requirePremiumToolsAccess("Detector Anti-Golpe")) return
         val result = LinkPhishingScanner.analyze(rawText)
         if (result == null) {
-            _uiState.update { it.copy(errorMessage = "Nenhum link valido encontrado no texto colado.") }
+            _uiState.update { it.copy(errorMessage = "Nenhum link válido encontrado no texto colado.") }
             return
         }
         _uiState.update { it.copy(lastLinkScan = result, errorMessage = null) }
@@ -934,6 +1004,7 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun scanSmsMessages() {
+        if (!requirePremiumToolsAccess("Limpar SMS")) return
         viewModelScope.launch {
             _uiState.update { it.copy(isCleanerBusy = true, errorMessage = null) }
             val summary = withContext(Dispatchers.IO) { SmsCleanerEngine.scanSms(appContext) }
@@ -943,13 +1014,13 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
                     isCleanerBusy = false,
                     statusMessage = when {
                         !SmsCleanerEngine.hasReadSmsPermission(appContext) ->
-                            "Conceda permissao de leitura de SMS para analisar sua caixa de mensagens."
+                            "Conceda permissão de leitura de SMS para analisar sua caixa de mensagens."
                         summary.totalScanned == 0 ->
                             "Nenhum SMS encontrado na caixa de mensagens."
                         summary.recommendedDeleteCount == 0 ->
                             "${summary.totalScanned} SMS analisados — nenhum lixo/spam encontrado!"
                         else ->
-                            "${summary.recommendedDeleteCount} SMS dispensaveis encontrados de ${summary.totalScanned} analisados."
+                            "${summary.recommendedDeleteCount} SMS dispensáveis encontrados de ${summary.totalScanned} analisados."
                     },
                 )
             }
@@ -957,11 +1028,12 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteSmsMessages(ids: List<Long>) {
+        if (!requirePremiumToolsAccess("Limpar SMS")) return
         if (ids.isEmpty()) return
         if (!SmsCleanerEngine.isDefaultSmsApp(appContext)) {
             _uiState.update {
                 it.copy(
-                    errorMessage = "Ative o modo 'SMS temporario' acima para que o Android libere a exclusao direta das mensagens.",
+                    errorMessage = "Ative o modo 'SMS temporário' acima para que o Android libere a exclusão direta das mensagens.",
                 )
             }
             return
@@ -978,9 +1050,9 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
                     isCleanerBusy = false,
                     totalSmsDeletedSession = state.totalSmsDeletedSession + deletedCount,
                     statusMessage = if (deletedCount > 0) {
-                        "$deletedCount SMS excluido(s)! Quando terminar, toque em 'Restaurar app de SMS padrao'."
+                        "$deletedCount SMS excluído(s)! Quando terminar, toque em 'Restaurar app de SMS padrão'."
                     } else {
-                        "Nenhum SMS pode ser excluido. Verifique se o CadeMeuCelular esta como app de SMS temporario."
+                        "Nenhum SMS pôde ser excluído. Verifique se o CadeMeuCelular está como app de SMS temporário."
                     },
                 )
             }

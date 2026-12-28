@@ -17,24 +17,32 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -49,7 +57,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.gos.cademeucelular.data.GalleryMediaItem
 import com.gos.cademeucelular.data.ImeiHelper
@@ -63,12 +74,17 @@ import com.gos.cademeucelular.ui.screens.DashboardScreen
 import com.gos.cademeucelular.ui.screens.HealthAndCleanerScreen
 import com.gos.cademeucelular.ui.screens.SubscriptionScreen
 import com.gos.cademeucelular.ui.screens.VaultScreen
+import com.gos.cademeucelular.ui.theme.AmberWarn
 import com.gos.cademeucelular.ui.theme.BgCard
 import com.gos.cademeucelular.ui.theme.BgDeep
+import com.gos.cademeucelular.ui.theme.BorderSubtle
 import com.gos.cademeucelular.ui.theme.CadeMeuCelularTheme
 import com.gos.cademeucelular.ui.theme.CrimsonAlert
+import com.gos.cademeucelular.ui.theme.CyanAccent
 import com.gos.cademeucelular.ui.theme.EmeraldPrimary
+import com.gos.cademeucelular.ui.theme.ProGold
 import com.gos.cademeucelular.ui.theme.TextPrimary
+import com.gos.cademeucelular.ui.theme.TextSecondary
 
 class MainActivity : ComponentActivity() {
     private val viewModel: CadeViewModel by viewModels()
@@ -119,7 +135,7 @@ private fun CadeAppShell(
     val state by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by rememberSaveable { mutableIntStateOf(initialTab) }
-    var pendingTrashItem by remember { mutableStateOf<GalleryMediaItem?>(null) }
+    var pendingTrashBatch by remember { mutableStateOf<List<GalleryMediaItem>>(emptyList()) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
@@ -160,11 +176,10 @@ private fun CadeAppShell(
     val trashIntentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
-        val item = pendingTrashItem
-        pendingTrashItem = null
-        if (item != null && result.resultCode == Activity.RESULT_OK) {
-            viewModel.consumeGalleryItem(item, wasTrashed = true)
-            viewModel.showStatusMessage("Movido para a lixeira! +${StorageCleanerEngine.formatBytes(item.sizeBytes)}")
+        val batch = pendingTrashBatch
+        pendingTrashBatch = emptyList()
+        if (batch.isNotEmpty() && result.resultCode == Activity.RESULT_OK) {
+            viewModel.completeBatchTrash(batch)
         }
     }
 
@@ -212,10 +227,19 @@ private fun CadeAppShell(
         }
     }
 
+    var lastBannerWasError by remember { mutableStateOf(false) }
+
     LaunchedEffect(state.statusMessage, state.errorMessage) {
+        val isError = !state.errorMessage.isNullOrBlank()
         val msg = state.errorMessage ?: state.statusMessage
         if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
+            lastBannerWasError = isError
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(
+                message = msg,
+                duration = SnackbarDuration.Short,
+                withDismissAction = true,
+            )
             viewModel.clearBannerMessages()
         }
     }
@@ -252,65 +276,128 @@ private fun CadeAppShell(
         return
     }
 
+    val navItemColors = NavigationBarItemDefaults.colors(
+        selectedIconColor = EmeraldPrimary,
+        selectedTextColor = EmeraldPrimary,
+        indicatorColor = EmeraldPrimary.copy(alpha = 0.16f),
+        unselectedIconColor = TextSecondary,
+        unselectedTextColor = TextSecondary,
+    )
+
+    val topPillLabel = when {
+        state.access.isExpired -> "Expirado"
+        state.access.isPass24h -> "24h • ${state.access.hoursRemaining}h"
+        state.access.isFamily -> "PRO Família"
+        state.access.isPaidActive -> "PRO Ativo"
+        else -> "Teste • ${state.access.daysRemaining}d"
+    }
+    val topPillColor = when {
+        state.access.isExpired -> CrimsonAlert
+        state.access.isPass24h -> AmberWarn
+        state.access.isPaidActive -> EmeraldPrimary
+        else -> CyanAccent
+    }
+
     Scaffold(
         containerColor = BgDeep,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = when (selectedTab) {
-                            0 -> "CadeMeuCelular"
-                            1 -> "Saude, Limpeza & Anti-Golpe"
-                            2 -> "Gatilhos & Cofre B.O."
-                            else -> "Planos Pix & Conta"
-                        },
-                        color = TextPrimary,
-                        fontWeight = FontWeight.Bold,
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = BgDeep),
-            )
-        },
-        snackbarHost = {
-            SnackbarHost(snackbarHostState) { data ->
-                Snackbar(snackbarData = data, containerColor = BgCard, contentColor = TextPrimary)
+            Column {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = when (selectedTab) {
+                                0 -> "CadêMeuCelular"
+                                1 -> "Saúde, Limpeza & Anti-Golpe"
+                                2 -> "Gatilhos & Cofre B.O."
+                                else -> "Planos Pix & Conta"
+                            },
+                            color = TextPrimary,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 19.sp,
+                        )
+                    },
+                    actions = {
+                        Surface(
+                            onClick = { selectedTab = 3 },
+                            shape = RoundedCornerShape(999.dp),
+                            color = topPillColor.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, topPillColor.copy(alpha = 0.4f)),
+                            modifier = Modifier.padding(end = 14.dp),
+                        ) {
+                            Text(
+                                text = topPillLabel,
+                                color = topPillColor,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = BgDeep),
+                )
+                HorizontalDivider(color = BorderSubtle.copy(alpha = 0.55f))
             }
         },
         bottomBar = {
-            NavigationBar(containerColor = BgCard) {
-                NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    icon = { Icon(Icons.Default.Shield, contentDescription = "Protecao") },
-                    label = { Text("Protecao") },
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Default.CleaningServices, contentDescription = "Saude e Limpeza") },
-                    label = { Text("Limpeza") },
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Default.Fingerprint, contentDescription = "Gatilhos e Cofre") },
-                    label = { Text("Gatilhos") },
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 3,
-                    onClick = { selectedTab = 3 },
-                    icon = { Icon(Icons.Default.WorkspacePremium, contentDescription = "Plano") },
-                    label = { Text("Planos") },
-                )
+            Column {
+                HorizontalDivider(color = BorderSubtle.copy(alpha = 0.65f))
+                NavigationBar(containerColor = BgCard, tonalElevation = 0.dp) {
+                    NavigationBarItem(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        colors = navItemColors,
+                        icon = { Icon(Icons.Default.Shield, contentDescription = "Proteção") },
+                        label = { Text("Proteção", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        colors = navItemColors,
+                        icon = {
+                            if (!state.access.hasPremiumToolsAccess) {
+                                BadgedBox(
+                                    badge = {
+                                        Badge(
+                                            containerColor = ProGold,
+                                            contentColor = Color(0xFF2B1902),
+                                        ) {
+                                            Text("PRO", fontSize = 8.sp, fontWeight = FontWeight.ExtraBold)
+                                        }
+                                    },
+                                ) {
+                                    Icon(Icons.Default.CleaningServices, contentDescription = "Saúde e Limpeza PRO")
+                                }
+                            } else {
+                                Icon(Icons.Default.CleaningServices, contentDescription = "Saúde e Limpeza")
+                            }
+                        },
+                        label = { Text("Limpeza", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 },
+                        colors = navItemColors,
+                        icon = { Icon(Icons.Default.Fingerprint, contentDescription = "Gatilhos e Cofre") },
+                        label = { Text("Gatilhos", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 3,
+                        onClick = { selectedTab = 3 },
+                        colors = navItemColors,
+                        icon = { Icon(Icons.Default.WorkspacePremium, contentDescription = "Planos Pix") },
+                        label = { Text("Planos", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
+                    )
+                }
             }
         },
     ) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            when (selectedTab) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                when (selectedTab) {
                 0 -> DashboardScreen(
                     state = state,
                     onRequestLocation = {
@@ -367,6 +454,7 @@ private fun CadeAppShell(
                     onUpdateClapDetector = viewModel::updateClapDetector,
                     onUpdateAntiTouch = viewModel::updateAntiTouch,
                     onOpenDirectTriggers = { selectedTab = 2 },
+                    onOpenCleaner = { selectedTab = 1 },
                     onSyncNow = viewModel::syncDeviceNow,
                     onToggleAlarm = viewModel::toggleTestAlarm,
                     onToggleLostMode = viewModel::toggleLocalLostMode,
@@ -379,7 +467,7 @@ private fun CadeAppShell(
                     onOpenSubscription = { selectedTab = 3 },
                     onInstallApkUpdate = {
                         if (!ApkUpdateManager.canRequestPackageInstalls(activity)) {
-                            viewModel.showStatusMessage("Libere 'Instalar apps desconhecidos' para atualizar o CadeMeuCelular.")
+                            viewModel.showStatusMessage("Libere 'Instalar apps desconhecidos' para atualizar o CadêMeuCelular.")
                             runCatching {
                                 activity.startActivity(ApkUpdateManager.createUnknownSourcesSettingsIntent(activity))
                             }
@@ -396,6 +484,7 @@ private fun CadeAppShell(
                     state = state,
                     initialSubTab = if (initialSharedLink.isNotBlank()) CleanerSubTab.LINKS else CleanerSubTab.HEALTH,
                     initialLinkText = initialSharedLink,
+                    onOpenSubscription = { selectedTab = 3 },
                     onRefreshHealth = viewModel::refreshHealthReport,
                     onUpdateBatteryAlerts = viewModel::updateBatteryAlerts,
                     onRequestMediaPermission = {
@@ -407,21 +496,44 @@ private fun CadeAppShell(
                         mediaPermissionLauncher.launch(perms)
                     },
                     onLoadGallery = viewModel::loadGallery,
+                    onToggleBatchTrashSinglePrompt = viewModel::setBatchTrashSinglePrompt,
                     onTrashGalleryItem = { item ->
-                        val sender = StorageCleanerEngine.createTrashIntentSender(activity, listOf(item.uri))
-                        if (sender != null) {
-                            pendingTrashItem = item
-                            trashIntentLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                        if (state.batchTrashSinglePrompt) {
+                            viewModel.queueGalleryItemForTrash(item)
                         } else {
-                            val deleted = StorageCleanerEngine.deleteLegacyMedia(activity, item.uri)
-                            if (deleted) {
-                                viewModel.consumeGalleryItem(item, wasTrashed = true)
-                                viewModel.showStatusMessage("Arquivo removido! +${StorageCleanerEngine.formatBytes(item.sizeBytes)}")
+                            val sender = StorageCleanerEngine.createTrashIntentSender(activity, listOf(item.uri))
+                            if (sender != null) {
+                                pendingTrashBatch = listOf(item)
+                                trashIntentLauncher.launch(IntentSenderRequest.Builder(sender).build())
                             } else {
-                                viewModel.showStatusMessage("Nao foi possivel mover este arquivo para a lixeira.")
+                                val deleted = StorageCleanerEngine.deleteLegacyMedia(activity, item.uri)
+                                if (deleted) {
+                                    viewModel.consumeGalleryItem(item, wasTrashed = true)
+                                    viewModel.showStatusMessage("Arquivo removido! +${StorageCleanerEngine.formatBytes(item.sizeBytes)}")
+                                } else {
+                                    viewModel.showStatusMessage("Não foi possível mover este arquivo para a lixeira.")
+                                }
                             }
                         }
                     },
+                    onConfirmBatchTrash = {
+                        val batch = state.pendingTrashGalleryItems
+                        if (batch.isNotEmpty()) {
+                            val sender = StorageCleanerEngine.createTrashIntentSender(activity, batch.map { it.uri })
+                            if (sender != null) {
+                                pendingTrashBatch = batch
+                                trashIntentLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                            } else {
+                                val deleted = batch.filter { StorageCleanerEngine.deleteLegacyMedia(activity, it.uri) }
+                                if (deleted.isNotEmpty()) {
+                                    viewModel.completeBatchTrash(deleted)
+                                } else {
+                                    viewModel.showStatusMessage("Não foi possível mover os itens para a lixeira.")
+                                }
+                            }
+                        }
+                    },
+                    onUndoLastQueuedTrash = viewModel::undoLastQueuedTrashItem,
                     onKeepGalleryItem = { item -> viewModel.consumeGalleryItem(item, wasTrashed = false) },
                     onOpenUsageAccessSettings = {
                         runCatching { activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
@@ -432,6 +544,16 @@ private fun CadeAppShell(
                         runCatching { activity.startActivity(StorageCleanerEngine.createUninstallIntent(pkg)) }
                     },
                     onKeepApp = viewModel::keepAppInQueue,
+                    onOpenLauncherSettings = { launcherPkg ->
+                        runCatching {
+                            activity.startActivity(
+                                StorageCleanerEngine.createLauncherSettingsIntent(activity, launcherPkg),
+                            )
+                        }
+                    },
+                    onGoToHomeScreen = {
+                        runCatching { activity.startActivity(StorageCleanerEngine.createGoHomeIntent()) }
+                    },
                     onOpenAllFilesSettings = {
                         runCatching { activity.startActivity(StorageCleanerEngine.createAllFilesSettingsIntent(activity)) }
                     },
@@ -565,6 +687,23 @@ private fun CadeAppShell(
                         }
                     },
                     onSignOut = viewModel::signOut,
+                )
+            }
+            }
+
+            // Toast/Snackbar ancorado no topo (abaixo da TopAppBar) para nunca cobrir botões de ação na base
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    shape = RoundedCornerShape(14.dp),
+                    containerColor = if (lastBannerWasError) CrimsonAlert else BgCard,
+                    contentColor = if (lastBannerWasError) Color.White else TextPrimary,
+                    dismissActionContentColor = if (lastBannerWasError) Color.White else EmeraldPrimary,
                 )
             }
         }

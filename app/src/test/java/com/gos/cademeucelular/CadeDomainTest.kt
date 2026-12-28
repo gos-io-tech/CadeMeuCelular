@@ -27,10 +27,13 @@ class CadeDomainTest {
         )
         val state = SubscriptionAccessState.evaluate(profile, nowMs = now)
         assertTrue(state.hasActiveProtection)
+        assertTrue(state.hasFinderAccess)
+        assertFalse(state.hasPremiumToolsAccess)
         assertTrue(state.isTrial)
         assertFalse(state.isPaidActive)
         assertFalse(state.isExpired)
         assertEquals(6, state.daysRemaining)
+        assertTrue(state.formatValidityHeadline().contains("Encontrar Celular"))
     }
 
     @Test
@@ -46,6 +49,8 @@ class CadeDomainTest {
         )
         val state = SubscriptionAccessState.evaluate(profile, nowMs = now)
         assertTrue(state.hasActiveProtection)
+        assertTrue(state.hasFinderAccess)
+        assertTrue(state.hasPremiumToolsAccess)
         assertFalse(state.isTrial)
         assertTrue(state.isPaidActive)
         assertFalse(state.isExpired)
@@ -65,6 +70,8 @@ class CadeDomainTest {
         )
         val state = SubscriptionAccessState.evaluate(profile, nowMs = now)
         assertFalse(state.hasActiveProtection)
+        assertFalse(state.hasFinderAccess)
+        assertFalse(state.hasPremiumToolsAccess)
         assertFalse(state.isTrial)
         assertFalse(state.isPaidActive)
         assertTrue(state.isExpired)
@@ -185,6 +192,8 @@ class CadeDomainTest {
         )
         val passState = SubscriptionAccessState.evaluate(passProfile, nowMs = now)
         assertTrue(passState.hasActiveProtection)
+        assertTrue(passState.hasFinderAccess)
+        assertTrue(passState.hasPremiumToolsAccess)
         assertTrue(passState.isPass24h)
         assertFalse(passState.isFamily)
         assertEquals(18L, passState.hoursRemaining)
@@ -197,6 +206,8 @@ class CadeDomainTest {
             paidUntilMs = now + TimeUnit.DAYS.toMillis(365),
         )
         val famState = SubscriptionAccessState.evaluate(famProfile, nowMs = now)
+        assertTrue(famState.hasFinderAccess)
+        assertTrue(famState.hasPremiumToolsAccess)
         assertTrue(famState.isFamily)
         assertFalse(famState.isPass24h)
         assertTrue(famState.planDisplayName.contains("3 contas"))
@@ -333,5 +344,83 @@ class CadeDomainTest {
         val fieldCheck = com.gos.cademeucelular.data.ImeiHelper.validateFieldText("490154203237518 / 356938035643809")
         assertTrue(fieldCheck.first)
         assertTrue(fieldCheck.second.contains("2 IMEIs"))
+    }
+
+    @Test
+    fun storageCleaner_classifiesAppsIntoSafeCautionAndDoNotUninstall() {
+        val criticalSystem = com.gos.cademeucelular.data.StorageCleanerEngine.classifyAppForUninstall(
+            packageName = "com.google.android.dialer",
+            appName = "Telefone",
+            isSystemApp = true,
+            hasUsageStats = true,
+            daysSinceLastUse = 90,
+        )
+        assertEquals(com.gos.cademeucelular.data.AppUninstallRecommendation.DO_NOT_UNINSTALL, criticalSystem.first)
+
+        val auth2fa = com.gos.cademeucelular.data.StorageCleanerEngine.classifyAppForUninstall(
+            packageName = "com.google.android.apps.authenticator2",
+            appName = "Google Authenticator",
+            isSystemApp = false,
+            hasUsageStats = true,
+            daysSinceLastUse = 120,
+        )
+        assertEquals(com.gos.cademeucelular.data.AppUninstallRecommendation.DO_NOT_UNINSTALL, auth2fa.first)
+
+        val bankApp = com.gos.cademeucelular.data.StorageCleanerEngine.classifyAppForUninstall(
+            packageName = "com.nu.production",
+            appName = "Nubank",
+            isSystemApp = false,
+            hasUsageStats = true,
+            daysSinceLastUse = 45,
+        )
+        assertEquals(com.gos.cademeucelular.data.AppUninstallRecommendation.CAUTION, bankApp.first)
+
+        val recentUserApp = com.gos.cademeucelular.data.StorageCleanerEngine.classifyAppForUninstall(
+            packageName = "com.example.jogolegal",
+            appName = "Jogo Legal",
+            isSystemApp = false,
+            hasUsageStats = true,
+            daysSinceLastUse = 3,
+        )
+        assertEquals(com.gos.cademeucelular.data.AppUninstallRecommendation.CAUTION, recentUserApp.first)
+
+        val unusedGame = com.gos.cademeucelular.data.StorageCleanerEngine.classifyAppForUninstall(
+            packageName = "com.example.jogovelho",
+            appName = "Jogo Antigo",
+            isSystemApp = false,
+            hasUsageStats = true,
+            daysSinceLastUse = 75,
+        )
+        assertEquals(com.gos.cademeucelular.data.AppUninstallRecommendation.SAFE, unusedGame.first)
+    }
+
+    @Test
+    fun storageCleaner_buildsTailoredLauncherRealignmentGuides() {
+        val samsung = com.gos.cademeucelular.data.StorageCleanerEngine.buildLauncherGuide(
+            launcherPackage = "com.sec.android.app.launcher",
+            launcherLabel = "One UI Home",
+        )
+        assertTrue(samsung.tipTitle.contains("Samsung"))
+        assertTrue(samsung.steps.any { it.contains("Limpar páginas") })
+
+        val xiaomi = com.gos.cademeucelular.data.StorageCleanerEngine.buildLauncherGuide(
+            launcherPackage = "com.miui.home",
+            launcherLabel = "",
+        )
+        assertTrue(xiaomi.tipTitle.contains("Xiaomi"))
+        assertTrue(xiaomi.steps.any { it.contains("Preencher células") })
+
+        val motorola = com.gos.cademeucelular.data.StorageCleanerEngine.buildLauncherGuide(
+            launcherPackage = "com.motorola.launcher3",
+            launcherLabel = "Moto App Launcher",
+        )
+        assertTrue(motorola.tipTitle.contains("Motorola"))
+
+        val generic = com.gos.cademeucelular.data.StorageCleanerEngine.buildLauncherGuide(
+            launcherPackage = "com.teslacoilsw.launcher",
+            launcherLabel = "Nova Launcher",
+        )
+        assertEquals("Nova Launcher", generic.launcherName)
+        assertTrue(generic.steps.isNotEmpty())
     }
 }

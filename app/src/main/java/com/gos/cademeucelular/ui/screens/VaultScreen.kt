@@ -1,5 +1,6 @@
 package com.gos.cademeucelular.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -60,6 +61,7 @@ import com.gos.cademeucelular.data.ImeiHelper
 import com.gos.cademeucelular.ui.theme.AmberWarn
 import com.gos.cademeucelular.ui.theme.BgCard
 import com.gos.cademeucelular.ui.theme.BgCardElevated
+import com.gos.cademeucelular.ui.theme.BorderSubtle
 import com.gos.cademeucelular.ui.theme.CyanAccent
 import com.gos.cademeucelular.ui.theme.EmeraldPrimary
 import com.gos.cademeucelular.ui.theme.TextPrimary
@@ -131,6 +133,7 @@ fun VaultScreen(
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = BgCard,
+            border = BorderStroke(1.dp, BorderSubtle),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -146,7 +149,7 @@ fun VaultScreen(
                 }
 
                 Text(
-                    text = "Sem bot nem servidor intermediario: peca a qualquer amigo ou familiar para enviar um SMS (funciona ate sem internet!) ou mensagem para o seu WhatsApp pessoal com o comando + PIN. Funciona mesmo no modo silencioso.",
+                    text = "Sem bot nem servidor intermediário: peça a qualquer amigo ou familiar para enviar um SMS (funciona até sem internet!) ou mensagem no seu WhatsApp pessoal com o comando + PIN. Funciona mesmo no modo silencioso.",
                     color = TextSecondary,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
@@ -368,6 +371,7 @@ fun VaultScreen(
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = BgCard,
+            border = BorderStroke(1.dp, BorderSubtle),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -379,13 +383,13 @@ fun VaultScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(Icons.Default.Fingerprint, contentDescription = null, tint = CyanAccent)
-                    Text("Identidade Automatica do Aparelho", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("Identidade Automática do Aparelho", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 }
 
                 InfoLine("Fabricante / Modelo", "${dev?.manufacturer ?: snap?.manufacturer ?: "-"} ${dev?.model ?: snap?.model ?: ""}".trim())
                 InfoLine("Sistema", "${dev?.androidVersion ?: snap?.androidVersion ?: "-"} (API ${dev?.sdkInt ?: snap?.sdkInt ?: 0})")
                 InfoLine("Operadora / Chip", dev?.carrierName ?: snap?.carrierName ?: "-")
-                InfoLine("ID Unico CadeMeuCelular", dev?.deviceId ?: snap?.deviceId ?: "-")
+                InfoLine("ID Único CadêMeuCelular", dev?.deviceId ?: snap?.deviceId ?: "-")
                 InfoLine("Assinatura SIM (anti-troca)", (dev?.simHash ?: snap?.simHash).orEmpty().ifBlank { "Sem chip detectado" })
                 InfoLine("Conta vinculada", state.profile?.email.orEmpty())
             }
@@ -395,6 +399,7 @@ fun VaultScreen(
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = BgCard,
+            border = BorderStroke(1.dp, BorderSubtle),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -403,7 +408,7 @@ fun VaultScreen(
             ) {
                 Text("Cofre B.O. & Celular Seguro (Gov.br)", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 Text(
-                    text = "Disque *#06# no discador e salve seu IMEI e Nota Fiscal aqui para ter tudo pronto no painel Web em caso de roubo.",
+                    text = "Salve seu IMEI e Nota Fiscal aqui para ter tudo pronto no painel Web em caso de roubo.",
                     color = TextSecondary,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
@@ -628,6 +633,7 @@ fun VaultScreen(
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = BgCard,
+            border = BorderStroke(1.dp, BorderSubtle),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -639,10 +645,10 @@ fun VaultScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(Icons.Default.GppGood, contentDescription = null, tint = EmeraldPrimary)
-                    Text("Kit Emergencia Pos-Roubo (Acao Rapida)", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("Kit Emergência Pós-Roubo (Ação Rápida)", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 }
                 Text(
-                    text = "Atalhos oficiais para bloquear o aparelho, impedir golpes do Pix nos bancos e registrar Boletim de Ocorrencia em minutos:",
+                    text = "Atalhos oficiais para bloquear o aparelho, impedir golpes do Pix nos bancos e registrar Boletim de Ocorrência em minutos:",
                     color = TextSecondary,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,

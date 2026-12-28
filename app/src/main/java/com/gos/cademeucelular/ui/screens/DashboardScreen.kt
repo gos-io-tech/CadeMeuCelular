@@ -1,6 +1,11 @@
 package com.gos.cademeucelular.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,16 +15,22 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
@@ -32,28 +43,38 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gos.cademeucelular.CadeUiState
 import com.gos.cademeucelular.ui.theme.AmberWarn
 import com.gos.cademeucelular.ui.theme.BgCard
 import com.gos.cademeucelular.ui.theme.BgCardElevated
+import com.gos.cademeucelular.ui.theme.BorderSubtle
 import com.gos.cademeucelular.ui.theme.CrimsonAlert
 import com.gos.cademeucelular.ui.theme.CyanAccent
 import com.gos.cademeucelular.ui.theme.EmeraldPrimary
+import com.gos.cademeucelular.ui.theme.ProGold
 import com.gos.cademeucelular.ui.theme.TextPrimary
 import com.gos.cademeucelular.ui.theme.TextSecondary
+import com.gos.cademeucelular.ui.theme.WhatsAppGreen
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -71,6 +92,7 @@ fun DashboardScreen(
     onUpdateClapDetector: (enabled: Boolean, onlyOnWifi: Boolean, sensitivity: Int, flashTorch: Boolean) -> Unit,
     onUpdateAntiTouch: (chargerEnabled: Boolean, motionEnabled: Boolean) -> Unit,
     onOpenDirectTriggers: () -> Unit,
+    onOpenCleaner: () -> Unit,
     onSyncNow: () -> Unit,
     onToggleAlarm: () -> Unit,
     onToggleLostMode: () -> Unit,
@@ -82,6 +104,12 @@ fun DashboardScreen(
     val isLostMode = state.device?.isLostMode == true
     val isExpired = state.access.isExpired
     val dt = state.directTriggers
+    val ptBr = Locale("pt", "BR")
+
+    var checklistExpanded by rememberSaveable(state.permissions.allGranted) {
+        mutableStateOf(!state.permissions.allGranted)
+    }
+    var clapOptionsExpanded by rememberSaveable { mutableStateOf(false) }
 
     val heroAccent = when {
         isExpired -> CrimsonAlert
@@ -90,30 +118,32 @@ fun DashboardScreen(
     }
 
     val heroTitle = when {
-        isExpired -> "Protecao Pausada (Licenca Expirada)"
+        isExpired -> "Proteção Pausada"
         isLostMode -> "MODO PERDIDO ATIVO"
         state.permissions.allGranted -> "Smartphone Protegido"
-        else -> "Falta concluir ${4 - state.permissions.completedCount} permissao(oes)"
+        else -> "Falta ativar ${4 - state.permissions.completedCount} permissão(ões)"
     }
 
     val heroSubtitle = when {
-        isExpired -> "Renove agora para reativar rastreio, sirene, limpeza e bloqueio remoto."
-        isLostMode -> "Enviando coordenadas GPS a cada 30 segundos sempre que houver movimento."
-        else -> "${state.access.planDisplayName} • ${state.access.formatValidityHeadline()}"
+        isExpired -> "Sua licença expirou. Ative um plano Pix para voltar a rastrear e proteger."
+        isLostMode -> "Enviando GPS em tempo real a cada 30s sempre que houver movimento."
+        state.access.isTrial -> "Encontrar Celular liberado no teste grátis."
+        else -> "Proteção total ativa: Encontrar Celular + Ferramentas PRO."
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Banner de Auto-Atualizacao Direta de APK (/config/release)
+        // 1. Banner de Auto-Atualização Direta de APK (/config/release)
         if (state.apkUpdate.hasUpdate) {
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = CyanAccent.copy(alpha = 0.16f),
+                color = CyanAccent.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.4f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -121,13 +151,13 @@ fun DashboardScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "Nova versao disponivel: v${state.apkUpdate.latestVersionName}",
+                        text = "Nova versão disponível: v${state.apkUpdate.latestVersionName}",
                         color = CyanAccent,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 14.sp,
                     )
                     if (state.apkUpdate.releaseNotes.isNotBlank()) {
-                        Text(state.apkUpdate.releaseNotes, color = TextPrimary, fontSize = 12.sp, lineHeight = 16.sp)
+                        Text(state.apkUpdate.releaseNotes, color = TextPrimary, fontSize = 12.sp, lineHeight = 17.sp)
                     }
                     val progress = state.apkDownloadProgress
                     if (progress != null) {
@@ -135,7 +165,9 @@ fun DashboardScreen(
                             progress = { progress / 100f },
                             color = CyanAccent,
                             trackColor = BgCard,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp)),
                         )
                         Text("Baixando APK oficial... $progress%", color = TextSecondary, fontSize = 11.sp)
                     } else {
@@ -152,71 +184,88 @@ fun DashboardScreen(
             }
         }
 
-        // Card principal de status + validade explicita da licenca e dos 3 planos
+        // 2. Hero Card de Proteção & Validade da Licença
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = heroAccent.copy(alpha = 0.14f),
-            modifier = Modifier.fillMaxWidth(),
+            color = Color.Transparent,
+            border = BorderStroke(1.dp, heroAccent.copy(alpha = 0.35f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            heroAccent.copy(alpha = 0.20f),
+                            BgCard,
+                        ),
+                    ),
+                ),
         ) {
             Column(
                 modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Icon(
-                        imageVector = if (isExpired || isLostMode) Icons.Default.Warning else Icons.Default.Shield,
-                        contentDescription = null,
-                        tint = heroAccent,
-                        modifier = Modifier.size(34.dp),
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(heroTitle, color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text(heroSubtitle, color = TextSecondary, fontSize = 13.sp)
+                    Surface(
+                        shape = CircleShape,
+                        color = heroAccent.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, heroAccent.copy(alpha = 0.45f)),
+                        modifier = Modifier.size(52.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isExpired || isLostMode) Icons.Default.Warning else Icons.Default.Shield,
+                                contentDescription = null,
+                                tint = heroAccent,
+                                modifier = Modifier.size(28.dp),
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(heroTitle, color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(heroSubtitle, color = TextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
                     }
                 }
 
-                // Quadro explicito de validade (destaque para validade de 24h na Acao Unica e prazos dos 3 planos)
-                val cfg = state.appConfig
-                val ptBr = Locale("pt", "BR")
+                // Faixa limpa de validade + atalho de planos
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = BgCard.copy(alpha = 0.85f),
+                    color = BgCard.copy(alpha = 0.88f),
+                    border = BorderStroke(1.dp, BorderSubtle),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "Licenca: ${state.access.planDisplayName}",
+                                text = state.access.planDisplayName,
                                 color = if (state.access.isPass24h) AmberWarn else heroAccent,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.ExtraBold,
                             )
-                            TextButton(onClick = onOpenSubscription) {
-                                Text("Planos Pix", color = CyanAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
+                            Text(
+                                text = state.access.formatValidityHeadline(),
+                                color = TextPrimary,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                            )
                         }
-                        Text(
-                            text = state.access.formatValidityHeadline(),
-                            color = TextPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = "Planos Pix: Acao Unica ${String.format(ptBr, "R$ %.0f", cfg.pass24hPriceBrl)} (VALIDADE 24h — ideal p/ limpeza ou uso pontual) • Individual ${String.format(ptBr, "R$ %.0f", cfg.annualPriceBrl)}/ano • Familiar ${String.format(ptBr, "R$ %.0f", cfg.familyPriceBrl)}/ano (${cfg.familyMaxAccounts} contas).",
-                            color = TextSecondary,
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp,
-                        )
+                        TextButton(onClick = onOpenSubscription) {
+                            Text(
+                                text = if (state.access.hasPremiumToolsAccess) "Ver Plano" else "Liberar PRO",
+                                color = if (state.access.hasPremiumToolsAccess) CyanAccent else ProGold,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                     }
                 }
 
@@ -225,116 +274,292 @@ fun DashboardScreen(
                         onClick = onOpenSubscription,
                         colors = ButtonDefaults.buttonColors(containerColor = CrimsonAlert, contentColor = Color.White),
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
                     ) {
-                        Text("Escolher Plano Pix (A partir de R$ 20 / 24h)", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Reativar via Pix (a partir de ${String.format(ptBr, "R$ %.0f", state.appConfig.pass24hPriceBrl)} / 24h)",
+                            fontWeight = FontWeight.Bold,
+                        )
                     }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Button(
-                            onClick = onOpenWebPanel,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = EmeraldPrimary,
-                                contentColor = Color(0xFF042F2E),
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.size(6.dp))
-                            Text("Painel Web", fontWeight = FontWeight.Bold)
-                        }
-                        OutlinedButton(
-                            onClick = onSyncNow,
-                            enabled = !state.isBusy,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.size(6.dp))
-                            Text("Sincronizar")
-                        }
-                    }
-                }
-
-                // Botao direto para indicar/compartilhar o app via WhatsApp
-                Button(
-                    onClick = onShareAppWhatsApp,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF25D366),
-                        contentColor = Color(0xFF052E16),
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.size(8.dp))
-                    Text("Compartilhar App no WhatsApp", fontWeight = FontWeight.Bold)
                 }
             }
         }
 
-        // Resumo do aparelho & ultima localizacao
+        // 3. Grade 2x2 de Ações Rápidas (Encontrar Celular)
+        if (!isExpired) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Ações Rápidas • Encontrar Celular",
+                    color = TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 2.dp),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    QuickActionTile(
+                        title = "Painel Web",
+                        subtitle = "Rastrear no navegador",
+                        icon = Icons.Default.OpenInBrowser,
+                        accent = EmeraldPrimary,
+                        onClick = onOpenWebPanel,
+                        modifier = Modifier.weight(1f),
+                    )
+                    QuickActionTile(
+                        title = if (state.isBusy) "Sincronizando..." else "Sincronizar GPS",
+                        subtitle = "Atualizar posição",
+                        icon = Icons.Default.Refresh,
+                        accent = CyanAccent,
+                        enabled = !state.isBusy,
+                        onClick = onSyncNow,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    QuickActionTile(
+                        title = if (state.isAlarmRinging) "Parar Sirene" else "Testar Sirene",
+                        subtitle = if (state.isAlarmRinging) "Tocando no máximo!" else "Volume máx. + flash",
+                        icon = Icons.Default.VolumeUp,
+                        accent = if (state.isAlarmRinging) CrimsonAlert else AmberWarn,
+                        highlighted = state.isAlarmRinging,
+                        onClick = onToggleAlarm,
+                        modifier = Modifier.weight(1f),
+                    )
+                    QuickActionTile(
+                        title = if (isLostMode) "Sair Perdido" else "Modo Perdido",
+                        subtitle = if (isLostMode) "Rastreio 30s ativo" else "GPS contínuo + tela",
+                        icon = Icons.Default.GpsFixed,
+                        accent = if (isLostMode) CrimsonAlert else CyanAccent,
+                        highlighted = isLostMode,
+                        onClick = onToggleLostMode,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        // 4. Card de Telemetria do Aparelho & Última Localização
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = BgCard,
+            border = BorderStroke(1.dp, BorderSubtle),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val deviceName = state.device?.alias?.ifBlank { state.snapshot?.alias } ?: "Smartphone Android"
                 val battery = state.device?.batteryLevel?.takeIf { it >= 0 } ?: state.snapshot?.batteryLevel ?: -1
-                Text(deviceName, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text(
-                    text = "ID: ${state.device?.deviceId ?: state.snapshot?.deviceId ?: "-"} • Bateria: ${if (battery >= 0) "$battery%" else "--"}",
-                    color = TextSecondary,
-                    fontSize = 12.sp,
-                )
+                val batteryColor = when {
+                    battery < 0 -> TextSecondary
+                    battery <= 20 -> CrimsonAlert
+                    battery <= 45 -> AmberWarn
+                    else -> EmeraldPrimary
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = BgCardElevated,
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.PhoneAndroid, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = deviceName,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "ID: ${state.device?.deviceId ?: state.snapshot?.deviceId ?: "-"}",
+                                color = TextSecondary,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = batteryColor.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, batteryColor.copy(alpha = 0.35f)),
+                    ) {
+                        Text(
+                            text = if (battery >= 0) "$battery%" else "--%",
+                            color = batteryColor,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+
                 val lastLoc = state.device
                 if (lastLoc != null && (lastLoc.lastLat != 0.0 || lastLoc.lastLng != 0.0)) {
                     val formattedTime = if (lastLoc.lastLocationAtMs > 0L) {
-                        SimpleDateFormat("dd/MM HH:mm:ss", Locale("pt", "BR")).format(Date(lastLoc.lastLocationAtMs))
+                        SimpleDateFormat("dd/MM 'às' HH:mm", ptBr).format(Date(lastLoc.lastLocationAtMs))
                     } else {
                         "Agora"
                     }
-                    Text(
-                        text = "Ultima posicao ($formattedTime): ${lastLoc.lastAddress.ifBlank { "${"%.5f".format(lastLoc.lastLat)}, ${"%.5f".format(lastLoc.lastLng)}" }}",
-                        color = CyanAccent,
-                        fontSize = 13.sp,
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = BgCardElevated,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "Última posição ($formattedTime): ${lastLoc.lastAddress.ifBlank { "${"%.5f".format(lastLoc.lastLat)}, ${"%.5f".format(lastLoc.lastLng)}" }}",
+                            color = CyanAccent,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        )
+                    }
                 } else {
                     Text(
-                        text = "Nenhuma localizacao enviada ainda. Conceda GPS e toque em Sincronizar.",
+                        text = "Nenhuma localização enviada ainda. Libere o GPS e toque em Sincronizar.",
                         color = TextSecondary,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                     )
                 }
             }
         }
 
-        // Protecao Direta & Offline (Palmas, Modo Nao Mexa, SMS & WhatsApp Pessoal)
+        // 5. Card Promocional PRO durante o Teste Grátis (explica claramente o bloqueio e atrai upgrade)
+        if (!state.access.hasPremiumToolsAccess) {
+            val cfg = state.appConfig
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = ProGold.copy(alpha = 0.08f),
+                border = BorderStroke(1.dp, ProGold.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenCleaner),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = ProGold.copy(alpha = 0.16f),
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Lock, contentDescription = null, tint = ProGold, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Suíte PRO: Limpeza, Raio-X & Anti-Golpe",
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                            )
+                            Text(
+                                text = "No teste grátis apenas Encontrar Celular está liberado.",
+                                color = ProGold,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Desbloqueie Raio-X da Saúde, Limpa Galeria Tinder, Desinstalador de Apps, Arquivos Mortos, Limpar SMS Spam e Detector de Golpes a partir de ${String.format(ptBr, "R$ %.0f", cfg.pass24hPriceBrl)} (24h) ou ${String.format(ptBr, "R$ %.0f", cfg.annualPriceBrl)}/ano.",
+                        color = TextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = onOpenSubscription,
+                            colors = ButtonDefaults.buttonColors(containerColor = ProGold, contentColor = Color(0xFF2B1902)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Liberar com Pix", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
+                        Surface(
+                            onClick = onOpenCleaner,
+                            shape = RoundedCornerShape(12.dp),
+                            color = BgCardElevated,
+                            border = BorderStroke(1.dp, BorderSubtle),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.Default.CleaningServices, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(16.dp))
+                                Text("Ver Recursos", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 6. Proteção Direta & Offline (Palmas, Modo Não Mexa, SMS & WhatsApp Pessoal)
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = BgCard,
+            border = BorderStroke(1.dp, BorderSubtle),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = "Protecao Direta & Offline",
-                    color = TextPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Proteção Direta & Offline",
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                    )
+                    Text(
+                        text = "Incluído no Teste",
+                        color = EmeraldPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
 
-                // Encontrar por Palmas
+                // Encontrar por Palmas (com ajustes recolhíveis para reduzir poluição visual)
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = BgCardElevated,
@@ -357,16 +582,16 @@ fun DashboardScreen(
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Encontrar por Palmas (2 palmas)",
+                                    text = "Encontrar por Palmas",
                                     color = TextPrimary,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
                                     text = if (dt.isClapRunning) {
-                                        "Ouvindo 2 palmas em segundo plano — dispara sirene e lanterna."
+                                        "Ouvindo 2 palmas — toca sirene + lanterna."
                                     } else {
-                                        "100% offline: bata 2 palmas para localizar o celular em casa."
+                                        "Offline: bata 2 palmas para achar em casa."
                                     },
                                     color = if (dt.isClapRunning) EmeraldPrimary else TextSecondary,
                                     fontSize = 12.sp,
@@ -395,62 +620,89 @@ fun DashboardScreen(
                         }
 
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { clapOptionsExpanded = !clapOptionsExpanded },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            FilterChip(
-                                selected = dt.clapOnlyOnWifi,
-                                onClick = {
-                                    onUpdateClapDetector(
-                                        dt.clapDetectorEnabled,
-                                        !dt.clapOnlyOnWifi,
-                                        dt.clapSensitivity,
-                                        dt.clapFlashlightEnabled,
-                                    )
-                                },
-                                label = { Text("So no Wi-Fi", fontSize = 11.sp) },
+                            val sensLabel = when (dt.clapSensitivity) {
+                                1 -> "Baixa"
+                                3 -> "Alta"
+                                else -> "Média"
+                            }
+                            Text(
+                                text = "Sensibilidade: $sensLabel • ${if (dt.clapOnlyOnWifi) "Só Wi-Fi" else "Sempre"}",
+                                color = TextSecondary,
+                                fontSize = 11.sp,
                             )
-                            FilterChip(
-                                selected = dt.clapFlashlightEnabled,
-                                onClick = {
-                                    onUpdateClapDetector(
-                                        dt.clapDetectorEnabled,
-                                        dt.clapOnlyOnWifi,
-                                        dt.clapSensitivity,
-                                        !dt.clapFlashlightEnabled,
-                                    )
-                                },
-                                label = { Text("Piscar Lanterna", fontSize = 11.sp) },
+                            Icon(
+                                imageVector = if (clapOptionsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = "Ajustes de palmas",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(18.dp),
                             )
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text("Sensibilidade:", color = TextSecondary, fontSize = 11.sp)
-                            listOf(1 to "Baixa", 2 to "Media", 3 to "Alta").forEach { option ->
-                                val level = option.first
-                                val label = option.second
-                                FilterChip(
-                                    selected = dt.clapSensitivity == level,
-                                    onClick = {
-                                        onUpdateClapDetector(
-                                            dt.clapDetectorEnabled,
-                                            dt.clapOnlyOnWifi,
-                                            level,
-                                            dt.clapFlashlightEnabled,
+                        AnimatedVisibility(visible = clapOptionsExpanded || dt.isClapRunning) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    FilterChip(
+                                        selected = dt.clapOnlyOnWifi,
+                                        onClick = {
+                                            onUpdateClapDetector(
+                                                dt.clapDetectorEnabled,
+                                                !dt.clapOnlyOnWifi,
+                                                dt.clapSensitivity,
+                                                dt.clapFlashlightEnabled,
+                                            )
+                                        },
+                                        label = { Text("Só no Wi-Fi", fontSize = 11.sp) },
+                                    )
+                                    FilterChip(
+                                        selected = dt.clapFlashlightEnabled,
+                                        onClick = {
+                                            onUpdateClapDetector(
+                                                dt.clapDetectorEnabled,
+                                                dt.clapOnlyOnWifi,
+                                                dt.clapSensitivity,
+                                                !dt.clapFlashlightEnabled,
+                                            )
+                                        },
+                                        label = { Text("Piscar Lanterna", fontSize = 11.sp) },
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text("Sensibilidade:", color = TextSecondary, fontSize = 11.sp)
+                                    listOf(1 to "Baixa", 2 to "Média", 3 to "Alta").forEach { option ->
+                                        FilterChip(
+                                            selected = dt.clapSensitivity == option.first,
+                                            onClick = {
+                                                onUpdateClapDetector(
+                                                    dt.clapDetectorEnabled,
+                                                    dt.clapOnlyOnWifi,
+                                                    option.first,
+                                                    dt.clapFlashlightEnabled,
+                                                )
+                                            },
+                                            label = { Text(option.second, fontSize = 11.sp) },
                                         )
-                                    },
-                                    label = { Text(label, fontSize = 11.sp) },
-                                )
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
-                // Modo Nao Mexa (Carregador & Movimento)
+                // Modo Não Mexa (Carregador & Movimento)
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = BgCardElevated,
@@ -458,11 +710,11 @@ fun DashboardScreen(
                 ) {
                     Column(
                         modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Default.BatteryChargingFull,
@@ -472,13 +724,13 @@ fun DashboardScreen(
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (dt.isAntiTouchRunning) "Modo Nao Mexa ARMADO" else "Modo Nao Mexa (Antifurto)",
+                                    text = if (dt.isAntiTouchRunning) "Modo Não Mexa ARMADO" else "Modo Não Mexa (Antifurto)",
                                     color = if (dt.isAntiTouchRunning) AmberWarn else TextPrimary,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    text = "Dispara sirene maxima (fura silencioso) apos 4s de carencia.",
+                                    text = "Dispara sirene máxima (com PIN) após 4s de carência.",
                                     color = TextSecondary,
                                     fontSize = 12.sp,
                                 )
@@ -527,7 +779,9 @@ fun DashboardScreen(
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = BgCardElevated,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenDirectTriggers),
                 ) {
                     Row(
                         modifier = Modifier
@@ -552,10 +806,10 @@ fun DashboardScreen(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             val statusText = when {
-                                !dt.hasLocalTriggerPin -> "Configure um PIN secreto para disparar comandos de qualquer celular."
-                                dt.smsTriggerEnabled && dt.whatsappLocalTriggerEnabled -> "SMS Offline + WhatsApp Pessoal configurados."
-                                dt.smsTriggerEnabled -> "SMS Offline configurado (funciona sem internet)."
-                                dt.whatsappLocalTriggerEnabled -> "WhatsApp Pessoal configurado (via notificacoes)."
+                                !dt.hasLocalTriggerPin -> "Configure seu PIN secreto para acionar de qualquer celular."
+                                dt.smsTriggerEnabled && dt.whatsappLocalTriggerEnabled -> "SMS Offline + WhatsApp Pessoal ativos."
+                                dt.smsTriggerEnabled -> "SMS Offline ativo (funciona sem internet)."
+                                dt.whatsappLocalTriggerEnabled -> "WhatsApp Pessoal ativo (via notificações)."
                                 else -> "PIN salvo, mas gatilhos desligados. Toque para ativar."
                             }
                             Text(statusText, color = TextSecondary, fontSize = 12.sp, lineHeight = 16.sp)
@@ -568,112 +822,166 @@ fun DashboardScreen(
             }
         }
 
-        // Checklist de Blindagem (Permissoes essenciais + reforco silencioso/bateria)
+        // 7. Checklist de Blindagem (com barra de progresso e auto-recolhimento quando 4/4 completo)
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = BgCard,
+            border = BorderStroke(
+                1.dp,
+                if (state.permissions.allGranted) EmeraldPrimary.copy(alpha = 0.35f) else BorderSubtle,
+            ),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = "Checklist de Blindagem (${state.permissions.completedCount}/4)",
-                    color = TextPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                )
-
-                PermissionRow(
-                    title = "Localizacao precisa (GPS)",
-                    subtitle = "Necessario para exibir no mapa e responder GPS por SMS/WhatsApp.",
-                    granted = state.permissions.hasFineLocation,
-                    onClick = onRequestLocation,
-                )
-                PermissionRow(
-                    title = "Localizacao em segundo plano",
-                    subtitle = "Permite rastreio no Modo Perdido com a tela bloqueada.",
-                    granted = state.permissions.hasBackgroundLocation,
-                    onClick = onRequestBackgroundLocation,
-                )
-                PermissionRow(
-                    title = "Notificacoes e alerta em tela cheia",
-                    subtitle = "Exibe mensagem de celular perdido e lembrete de renovacao.",
-                    granted = state.permissions.hasNotifications,
-                    onClick = onRequestNotifications,
-                )
-                PermissionRow(
-                    title = "Bloqueio Remoto (Device Admin)",
-                    subtitle = "Permite travar a tela e alertar em senha incorreta.",
-                    granted = state.permissions.hasDeviceAdmin,
-                    onClick = onRequestDeviceAdmin,
-                )
-
-                HorizontalDivider(color = BgCardElevated)
-                Text(
-                    text = "Reforco para Modo Silencioso e 2o Plano",
-                    color = TextSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-
-                PermissionRow(
-                    title = "Furar Modo Nao Perturbe (DND)",
-                    subtitle = "Garante sirene maxima mesmo em Silencio Total / Nao Perturbe.",
-                    granted = state.permissions.hasDndAccess,
-                    onClick = onRequestDndAccess,
-                )
-                PermissionRow(
-                    title = "Isencao de Otimizacao de Bateria",
-                    subtitle = "Evita que o Android feche Palmas, Carregador ou comandos em segundo plano.",
-                    granted = state.permissions.isIgnoringBatteryOptimizations,
-                    onClick = onRequestBatteryExemption,
-                )
-            }
-        }
-
-        // Acoes rapidas de teste
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = BgCard,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text("Testes Rapidos de Seguranca", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { checklistExpanded = !checklistExpanded },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    OutlinedButton(
-                        onClick = onToggleAlarm,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.Default.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text(if (state.isAlarmRinging) "Parar Sirene" else "Testar Sirene")
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = if (state.permissions.allGranted) {
+                                "Blindagem Essencial Completa (4/4)"
+                            } else {
+                                "Checklist de Blindagem (${state.permissions.completedCount}/4)"
+                            },
+                            color = if (state.permissions.allGranted) EmeraldPrimary else TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                        )
+                        Text(
+                            text = if (checklistExpanded) {
+                                "Toque para recolher"
+                            } else {
+                                "Permissões essenciais prontas • Toque para revisar ou ativar reforços"
+                            },
+                            color = TextSecondary,
+                            fontSize = 11.sp,
+                        )
                     }
-                    OutlinedButton(
-                        onClick = onToggleLostMode,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.Default.GpsFixed, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text(if (isLostMode) "Sair Perdido" else "Modo Perdido")
+                    Icon(
+                        imageVector = if (checklistExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = "Expandir checklist",
+                        tint = TextSecondary,
+                    )
+                }
+
+                LinearProgressIndicator(
+                    progress = { state.permissions.completedCount / 4f },
+                    color = if (state.permissions.allGranted) EmeraldPrimary else AmberWarn,
+                    trackColor = BgCardElevated,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(999.dp)),
+                )
+
+                AnimatedVisibility(visible = checklistExpanded) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Spacer(Modifier.height(2.dp))
+                        PermissionRow(
+                            title = "Localização precisa (GPS)",
+                            subtitle = "Necessário para exibir no mapa e responder GPS por SMS/WhatsApp.",
+                            granted = state.permissions.hasFineLocation,
+                            onClick = onRequestLocation,
+                        )
+                        PermissionRow(
+                            title = "Localização em segundo plano",
+                            subtitle = "Permite rastreio no Modo Perdido com a tela bloqueada.",
+                            granted = state.permissions.hasBackgroundLocation,
+                            onClick = onRequestBackgroundLocation,
+                        )
+                        PermissionRow(
+                            title = "Notificações e alerta em tela cheia",
+                            subtitle = "Exibe mensagem de celular perdido e alertas de segurança.",
+                            granted = state.permissions.hasNotifications,
+                            onClick = onRequestNotifications,
+                        )
+                        PermissionRow(
+                            title = "Bloqueio Remoto (Device Admin)",
+                            subtitle = "Permite travar a tela e alertar em tentativas de senha incorreta.",
+                            granted = state.permissions.hasDeviceAdmin,
+                            onClick = onRequestDeviceAdmin,
+                        )
+
+                        HorizontalDivider(color = BorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
+                        Text(
+                            text = "Reforço para Modo Silencioso e 2º Plano",
+                            color = TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+
+                        PermissionRow(
+                            title = "Furar Modo Não Perturbe (DND)",
+                            subtitle = "Garante sirene máxima mesmo em Silêncio Total / Não Perturbe.",
+                            granted = state.permissions.hasDndAccess,
+                            onClick = onRequestDndAccess,
+                        )
+                        PermissionRow(
+                            title = "Isenção de Otimização de Bateria",
+                            subtitle = "Evita que o Android feche Palmas, Carregador ou comandos em 2º plano.",
+                            granted = state.permissions.isIgnoringBatteryOptimizations,
+                            onClick = onRequestBatteryExemption,
+                        )
                     }
                 }
             }
         }
 
-        // Alertas recentes
+        // 8. Card de Compartilhamento WhatsApp (limpo e convidativo)
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = WhatsAppGreen.copy(alpha = 0.09f),
+            border = BorderStroke(1.dp, WhatsAppGreen.copy(alpha = 0.30f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Proteja sua família também",
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                    )
+                    Text(
+                        text = "Indique o CadêMeuCelular no WhatsApp — 7 dias grátis para testar.",
+                        color = TextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                    )
+                }
+                Button(
+                    onClick = onShareAppWhatsApp,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = WhatsAppGreen,
+                        contentColor = Color(0xFF052E16),
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("Indicar", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            }
+        }
+
+        // 9. Últimos Eventos de Segurança
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = BgCard,
+            border = BorderStroke(1.dp, BorderSubtle),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -685,17 +993,17 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(18.dp))
-                    Text("Ultimos Eventos de Seguranca", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("Últimos Eventos de Segurança", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 }
 
                 if (state.alerts.isEmpty()) {
                     Text(
-                        text = "Nenhum alerta critico registrado. Seu celular esta tranquilo.",
+                        text = "Nenhum alerta crítico registrado. Seu celular está tranquilo.",
                         color = TextSecondary,
                         fontSize = 13.sp,
                     )
                 } else {
-                    val fmt = SimpleDateFormat("dd/MM HH:mm", Locale("pt", "BR"))
+                    val fmt = SimpleDateFormat("dd/MM HH:mm", ptBr)
                     state.alerts.take(5).forEach { alert ->
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -722,7 +1030,63 @@ fun DashboardScreen(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun QuickActionTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    highlighted: Boolean = false,
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(16.dp),
+        color = if (highlighted) accent.copy(alpha = 0.16f) else BgCard,
+        border = BorderStroke(
+            width = if (highlighted) 1.5.dp else 1.dp,
+            color = if (highlighted) accent.copy(alpha = 0.65f) else BorderSubtle,
+        ),
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = accent.copy(alpha = 0.16f),
+                modifier = Modifier.size(36.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    color = TextSecondary,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 
@@ -752,8 +1116,8 @@ private fun PermissionRow(
                 modifier = Modifier.size(22.dp),
             )
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, color = TextSecondary, fontSize = 12.sp, lineHeight = 16.sp)
+                Text(title, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(subtitle, color = TextSecondary, fontSize = 11.sp, lineHeight = 15.sp)
             }
             if (!granted) {
                 TextButton(onClick = onClick) {

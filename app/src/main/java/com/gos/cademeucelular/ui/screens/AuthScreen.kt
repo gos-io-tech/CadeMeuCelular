@@ -1,5 +1,6 @@
 package com.gos.cademeucelular.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,11 +45,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gos.cademeucelular.CadeUiState
 import com.gos.cademeucelular.ui.theme.BgCard
 import com.gos.cademeucelular.ui.theme.BgDeep
+import com.gos.cademeucelular.ui.theme.BorderSubtle
 import com.gos.cademeucelular.ui.theme.CyanAccent
 import com.gos.cademeucelular.ui.theme.EmeraldPrimary
 import com.gos.cademeucelular.ui.theme.TextPrimary
@@ -70,7 +73,9 @@ fun AuthScreen(
     var trustedPhone by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
 
-    val annualFormatted = String.format(Locale("pt", "BR"), "R$ %.2f/ano", state.appConfig.annualPriceBrl)
+    val ptBr = Locale("pt", "BR")
+    val pass24hFormatted = String.format(ptBr, "R$ %.0f", state.appConfig.pass24hPriceBrl)
+    val annualFormatted = String.format(ptBr, "R$ %.0f/ano", state.appConfig.annualPriceBrl)
 
     Box(
         modifier = Modifier
@@ -85,12 +90,13 @@ fun AuthScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
 
             Surface(
                 shape = CircleShape,
                 color = EmeraldPrimary.copy(alpha = 0.16f),
-                modifier = Modifier.size(76.dp),
+                border = BorderStroke(1.5.dp, EmeraldPrimary.copy(alpha = 0.45f)),
+                modifier = Modifier.size(78.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -103,22 +109,24 @@ fun AuthScreen(
             }
 
             Text(
-                text = "CadeMeuCelular",
+                text = "CadêMeuCelular",
                 color = TextPrimary,
-                fontSize = 26.sp,
+                fontSize = 27.sp,
                 fontWeight = FontWeight.ExtraBold,
             )
 
             Text(
-                text = "Rastreio em tempo real, sirene maxima e bloqueio remoto de qualquer navegador.",
+                text = "Rastreio em tempo real, sirene máxima no silencioso e bloqueio remoto de qualquer navegador.",
                 color = TextSecondary,
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
+                textAlign = TextAlign.Center,
             )
 
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = EmeraldPrimary.copy(alpha = 0.12f),
+                color = EmeraldPrimary.copy(alpha = 0.11f),
+                border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -128,9 +136,10 @@ fun AuthScreen(
                 ) {
                     Icon(Icons.Default.Lock, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(18.dp))
                     Text(
-                        text = "${state.appConfig.trialDays} dias gratis para testar • Depois apenas $annualFormatted",
+                        text = "${state.appConfig.trialDays} dias grátis para Encontrar Celular • Planos Pix a partir de $pass24hFormatted (24h) ou $annualFormatted",
                         color = EmeraldPrimary,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -139,6 +148,7 @@ fun AuthScreen(
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = BgCard,
+                border = BorderStroke(1.dp, BorderSubtle),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -176,7 +186,7 @@ fun AuthScreen(
                     OutlinedTextField(
                         value = email,
                         onValueChange = { email = it },
-                        label = { Text("E-mail valido") },
+                        label = { Text("E-mail válido") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                         modifier = Modifier.fillMaxWidth(),
@@ -185,7 +195,7 @@ fun AuthScreen(
                     OutlinedTextField(
                         value = password,
                         onValueChange = { password = it },
-                        label = { Text("Senha (min. 6 caracteres)") },
+                        label = { Text("Senha (mín. 6 caracteres)") },
                         singleLine = true,
                         visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
@@ -204,7 +214,7 @@ fun AuthScreen(
                             value = trustedName,
                             onValueChange = { trustedName = it },
                             label = { Text("Contato Anjo (opcional)") },
-                            placeholder = { Text("Ex: Esposa, Mae, Irmao") },
+                            placeholder = { Text("Ex: Esposa, Mãe, Irmão") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -241,7 +251,7 @@ fun AuthScreen(
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                         } else {
                             Text(
-                                text = if (isCreateMode) "Ativar Protecao Gratis" else "Entrar e Proteger Aparelho",
+                                text = if (isCreateMode) "Ativar Proteção Grátis" else "Entrar e Proteger Aparelho",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
                             )
@@ -282,6 +292,7 @@ private fun ModeChip(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
         color = if (selected) EmeraldPrimary.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceVariant,
+        border = if (selected) BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.5f)) else null,
         modifier = modifier.height(42.dp),
     ) {
         Box(contentAlignment = Alignment.Center) {

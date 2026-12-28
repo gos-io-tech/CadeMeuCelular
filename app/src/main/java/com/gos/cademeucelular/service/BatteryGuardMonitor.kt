@@ -54,6 +54,8 @@ object BatteryGuardMonitor {
 
     fun evaluateBatteryIntent(appContext: Context, intent: Intent, nowMs: Long = System.currentTimeMillis()) {
         val prefs = CadePreferences(appContext)
+        // Alertas de bateria/temperatura sao exclusivos de planos pagos (bloqueados durante o teste gratis)
+        if (prefs.subscriptionStatus != "active" || prefs.subscriptionExpiresAtMs <= nowMs) return
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
         val pct = if (level >= 0) (level * 100) / scale else -1

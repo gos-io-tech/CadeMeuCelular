@@ -17,8 +17,8 @@ enum class PlanTier(
 ) {
     PASS_24H(
         wireId = "pass_24h",
-        displayTitle = "Acao Unica (24 horas)",
-        shortTitle = "Acao Unica 24h",
+        displayTitle = "Ação Única (24 horas)",
+        shortTitle = "Ação Única 24h",
         validityBadge = "VALIDADE DE 24 HORAS",
         durationHours = 24L,
         maxAccounts = 1,
@@ -37,7 +37,7 @@ enum class PlanTier(
         wireId = "family",
         displayTitle = "Familiar (3 Contas • 1 Ano)",
         shortTitle = "Familiar (3 contas)",
-        validityBadge = "VALIDADE DE 1 ANO • ATE 3 CONTAS",
+        validityBadge = "VALIDADE DE 1 ANO • ATÉ 3 CONTAS",
         durationHours = 365L * 24L,
         maxAccounts = 3,
         defaultPriceBrl = 70.0,
@@ -121,20 +121,28 @@ data class SubscriptionAccessState(
     val hoursRemaining: Long = daysRemaining * 24L,
     val minutesRemaining: Long = daysRemaining * 24L * 60L,
 ) {
+    /** Encontrar Celular (Painel Web, Sirene, GPS, SMS, WhatsApp, Palmas, Nao Mexa e Cofre B.O.) — liberado no teste e planos pagos. */
+    val hasFinderAccess: Boolean
+        get() = hasActiveProtection
+
+    /** Ferramentas PRO (Raio-X, Galeria, Apps, Arquivos Mortos, Limpar SMS, Anti-Golpe e Alertas de Bateria) — exclusivo planos pagos. */
+    val hasPremiumToolsAccess: Boolean
+        get() = isPaidActive
+
     val planDisplayName: String
         get() = when {
-            isExpired -> "Licenca Expirada"
-            isTrial -> "Teste Gratis (7 dias)"
-            isPass24h -> "Acao Unica — Validade 24h"
+            isExpired -> "Licença Expirada"
+            isTrial -> "Teste Grátis (7 dias)"
+            isPass24h -> "Ação Única — Validade 24h"
             isFamily -> "Plano Familiar (3 contas • Anual)"
             isPaidActive -> "Plano Individual (Anual)"
-            else -> "Licenca Expirada"
+            else -> "Licença Expirada"
         }
 
     fun formatExpiryDateTime(): String {
         if (expiresAtMs <= 0L) return "--/--/----"
         val pattern = if (isPass24h || (hasActiveProtection && hoursRemaining < 48L)) {
-            "dd/MM/yyyy 'as' HH:mm"
+            "dd/MM/yyyy 'às' HH:mm"
         } else {
             "dd/MM/yyyy"
         }
@@ -143,7 +151,7 @@ data class SubscriptionAccessState(
 
     fun formatValidityHeadline(): String {
         if (isExpired) {
-            return "Expirada — escolha Acao Unica (24h • R$ 20), Individual (R$ 50/ano) ou Familiar (3 contas • R$ 70/ano)."
+            return "Expirada — escolha Ação Única (24h • R$ 20), Individual (R$ 50/ano) ou Familiar (3 contas • R$ 70/ano)."
         }
         val expiryStr = formatExpiryDateTime()
         return when {
@@ -151,8 +159,8 @@ data class SubscriptionAccessState(
                 val mins = (minutesRemaining % 60L).coerceAtLeast(0L)
                 "Validade restante: ${hoursRemaining}h ${mins}min (expira em $expiryStr)"
             }
-            isTrial -> "Validade do teste: $daysRemaining dia(s) restante(s) (ate $expiryStr)"
-            else -> "Validade ativa: $daysRemaining dia(s) restante(s) (ate $expiryStr)"
+            isTrial -> "Teste grátis (Encontrar Celular): $daysRemaining dia(s) restante(s) (até $expiryStr)"
+            else -> "Validade ativa: $daysRemaining dia(s) restante(s) (até $expiryStr)"
         }
     }
 
