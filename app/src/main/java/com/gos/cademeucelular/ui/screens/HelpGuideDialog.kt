@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -384,6 +385,23 @@ private val ALL_HELP_FEATURES = listOf(
             "3) Volte ao app e toque em \"Já paguei\" para liberar as ferramentas PRO na hora.",
             "Para baixar ou indicar sempre a versão mais recente do app, use o link permanente https://cademeucelular.vercel.app/baixar.",
             "Precisa de atendimento humano com protocolo? Toque em \"Central de Suporte\" na aba Planos ou acesse /suporte.",
+        ),
+        targetTab = 3,
+    ),
+    HelpFeatureItem(
+        id = "uninstall_app_guide",
+        category = HelpCategory.WEB_PLANS,
+        title = "Como Desinstalar o CadêMeuCelular (Desativar Administrador)",
+        badge = "1 Toque",
+        isPro = false,
+        icon = Icons.Default.DeleteOutline,
+        accent = CrimsonAlert,
+        summary = "Quando o Bloqueio Remoto (Administrador do Dispositivo) está ativo, o Android protege o app contra desinstalação comum. Remova em 1 toque direto pelo app.",
+        whereToAccess = "Aba Planos → rolar até o final → \"Desinstalar o CadêMeuCelular\".",
+        steps = listOf(
+            "Abra a aba Planos, role até o final e toque em \"Desinstalar o CadêMeuCelular\".",
+            "Confirme tocando em \"Sim, desinstalar\": o app desativa automaticamente o Administrador do Dispositivo, encerra os alertas ativos e abre a confirmação oficial do Android.",
+            "Se preferir fazer manualmente pelas Configurações do Android (Samsung/Motorola/Xiaomi): vá em Configurações → Segurança e privacidade → Outras configurações de segurança → Apps do administrador do aparelho → desative o CadêMeuCelular e depois desinstale normalmente.",
         ),
         targetTab = 3,
     ),

@@ -3,6 +3,7 @@ package com.gos.cademeucelular.service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import com.gos.cademeucelular.data.CadePreferences
 import com.gos.cademeucelular.data.CadeRepository
 import com.gos.cademeucelular.data.DeviceInfoCollector
@@ -20,7 +21,10 @@ class BootAndBatteryReceiver : BroadcastReceiver() {
         val action = intent.action ?: return
         val appContext = context.applicationContext
         val prefs = CadePreferences(appContext)
+        // Android 14+ (API 34+) proibe iniciar Foreground Service de microfone em background (BOOT_COMPLETED).
+        // Em API < 34 retomamos direto; em API 34+ o servico e retomado ao abrir o app em 1o plano.
         if (action == Intent.ACTION_BOOT_COMPLETED &&
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
             prefs.clapDetectorEnabled &&
             ClapDetectorService.hasRecordAudioPermission(appContext)
         ) {

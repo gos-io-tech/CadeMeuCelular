@@ -134,6 +134,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshPermissions()
+        viewModel.resumeForegroundClapIfEnabled()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -945,6 +946,45 @@ private fun CadeAppShell(
                     onNotifyCopied = viewModel::showStatusMessage,
                     onOpenSupport = openSupportPortal,
                     onSignOut = viewModel::signOut,
+                    onRequestUninstallApp = {
+                        viewModel.prepareUninstall { adminStillActive ->
+                            val packageUri = Uri.parse("package:${activity.packageName}")
+                            if (adminStillActive) {
+                                // Fallback caso o OEM mantenha o administrador ativo: abre direto a tela de Admins
+                                val adminSettingsOpened = runCatching {
+                                    activity.startActivity(
+                                        Intent().setComponent(
+                                            ComponentName(
+                                                "com.android.settings",
+                                                "com.android.settings.DeviceAdminSettings",
+                                            ),
+                                        ),
+                                    )
+                                    true
+                                }.getOrDefault(false)
+                                if (!adminSettingsOpened) {
+                                    runCatching {
+                                        activity.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+                                    }
+                                }
+                            } else {
+                                val deleteIntent = Intent(Intent.ACTION_DELETE, packageUri).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                val launched = runCatching {
+                                    activity.startActivity(deleteIntent)
+                                    true
+                                }.getOrDefault(false)
+                                if (!launched) {
+                                    runCatching {
+                                        activity.startActivity(
+                                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
                 )
             }
             }

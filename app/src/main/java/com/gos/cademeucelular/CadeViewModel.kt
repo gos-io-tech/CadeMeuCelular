@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.Activity
 import android.app.Application
 import android.app.NotificationManager
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -49,12 +51,14 @@ import com.gos.cademeucelular.service.AlarmController
 import com.gos.cademeucelular.service.AntiTouchChargerService
 import com.gos.cademeucelular.service.ApkUpdateInfo
 import com.gos.cademeucelular.service.ApkUpdateManager
+import com.gos.cademeucelular.service.CadeDeviceAdminReceiver
 import com.gos.cademeucelular.service.ClapDetectorService
 import com.gos.cademeucelular.service.CommandExecutor
 import com.gos.cademeucelular.service.LocationReporter
 import com.gos.cademeucelular.service.LostModeTrackingService
 import com.gos.cademeucelular.service.WhatsAppNotificationListener
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -1628,9 +1632,78 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
                 device = null,
                 alerts = emptyList(),
                 access = SubscriptionAccessState.evaluate(null),
-                statusMessage = "Voce saiu da sua conta.",
+                statusMessage = "Você saiu da sua conta.",
                 errorMessage = null,
             )
+        }
+    }
+
+    /**
+     * Retoma o detector de palmas em primeiro plano (necessario no Android 14+, que bloqueia
+     * FGS de microfone iniciado por BOOT_COMPLETED em segundo plano).
+     */
+    fun resumeForegroundClapIfEnabled() {
+        if (prefs.clapDetectorEnabled &&
+            !ClapDetectorService.isRunning.value &&
+            ClapDetectorService.hasRecordAudioPermission(appContext)
+        ) {
+            ClapDetectorService.start(appContext)
+            refreshDirectTriggerState()
+        }
+    }
+
+    /**
+     * Prepara a desinstalacao limpa do CadêMeuCelular:
+     * 1. Silencia e encerra servicos de protecao ativos.
+     * 2. Remove o Administrador do Dispositivo (principal bloqueador do Android na desinstalacao).
+     * 3. Aguarda o sistema confirmar a remocao antes de disparar o dialogo oficial de desinstalacao.
+     */
+    fun prepareUninstall(onReadyToUninstall: (adminStillActive: Boolean) -> Unit) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isBusy = true,
+                    statusMessage = "Desativando proteção de Administrador para liberar a desinstalação...",
+                    errorMessage = null,
+                )
+            }
+
+            runCatching { AlarmController.stopAlarm(appContext) }
+            runCatching { ClapDetectorService.stop(appContext) }
+            runCatching { AntiTouchChargerService.stop(appContext) }
+            runCatching { LostModeTrackingService.stop(appContext) }
+            prefs.clapDetectorEnabled = false
+            prefs.antiTouchChargerEnabled = false
+            prefs.antiTouchMotionEnabled = false
+            prefs.isLostModeActive = false
+
+            val dpm = appContext.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
+            val adminComponent = ComponentName(appContext, CadeDeviceAdminReceiver::class.java)
+            val wasAdmin = runCatching { dpm?.isAdminActive(adminComponent) == true }.getOrDefault(false)
+            if (wasAdmin && dpm != null) {
+                runCatching { dpm.removeActiveAdmin(adminComponent) }
+                // Aguarda o DevicePolicyService/PackageManager concluir a desativacao assincrona
+                repeat(15) {
+                    val stillActive = runCatching { dpm.isAdminActive(adminComponent) }.getOrDefault(false)
+                    if (!stillActive) return@repeat
+                    delay(120L)
+                }
+                delay(250L)
+            }
+
+            val stillActive = LocationReporter.isDeviceAdminActive(appContext)
+            refreshPermissions()
+            _uiState.update {
+                it.copy(
+                    isBusy = false,
+                    statusMessage = if (stillActive) {
+                        "Desative 'CadêMeuCelular' em Apps do administrador e tente desinstalar novamente."
+                    } else {
+                        "Proteção desativada. Confirme a desinstalação na tela do Android."
+                    },
+                )
+            }
+            onReadyToUninstall(stillActive)
         }
     }
 

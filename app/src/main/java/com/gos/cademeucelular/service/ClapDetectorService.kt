@@ -111,19 +111,36 @@ class ClapDetectorService : Service(), SensorEventListener {
         val initialSub = buildInitialStatusText(prefs.clapInactivityDelaySec, isInteractiveNow)
         _guardStatus.value = initialSub
         val notification = buildNotification(initialSub)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        val startedForeground = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        }.getOrDefault(false)
+
+        if (!startedForeground) {
+            // Android 14+ bloqueia FGS de microfone iniciado em background (ex.: apos boot ou reinicio).
+            // Encerra sem crashar; o servico e retomado automaticamente ao abrir o app em 1o plano.
+            unregisterMotionAndScreenObservers()
+            _isRunning.value = false
+            _guardStatus.value = "Abra o app para reativar a escuta de palmas."
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         _isRunning.value = true
         startListeningLoop()
-        return START_STICKY
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            START_NOT_STICKY
+        } else {
+            START_STICKY
+        }
     }
 
     override fun onDestroy() {
@@ -423,13 +440,16 @@ class ClapDetectorService : Service(), SensorEventListener {
             return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
         }
 
-        fun start(context: Context) {
+        fun start(context: Context): Boolean {
             val intent = Intent(context, ClapDetectorService::class.java)
-            ContextCompat.startForegroundService(context, intent)
+            return runCatching {
+                ContextCompat.startForegroundService(context, intent)
+                true
+            }.getOrDefault(false)
         }
 
         fun stop(context: Context) {
-            context.stopService(Intent(context, ClapDetectorService::class.java))
+            runCatching { context.stopService(Intent(context, ClapDetectorService::class.java)) }
         }
     }
 }
