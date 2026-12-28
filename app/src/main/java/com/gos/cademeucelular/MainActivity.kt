@@ -765,6 +765,37 @@ private fun CadeAppShell(
                     state = state,
                     onSaveVault = viewModel::saveVaultInfo,
                     onSaveDirectTriggers = viewModel::saveDirectTriggers,
+                    onSendTriggersWhatsApp = { phone, pin, smsEnabled, waEnabled ->
+                        val pair = viewModel.prepareDirectTriggersBackupMessage(
+                            recipientPhone = phone,
+                            pinInput = pin,
+                            smsEnabled = smsEnabled,
+                            whatsappEnabled = waEnabled,
+                        )
+                        if (pair != null) {
+                            val waIntent = SosEmergencyEngine.buildWhatsAppDirectIntent(pair.first, pair.second)
+                            runCatching { activity.startActivity(waIntent) }.onFailure {
+                                viewModel.showStatusMessage("Não foi possível abrir o WhatsApp para ${pair.first}.")
+                            }
+                        }
+                    },
+                    onSendTriggersSms = { phone, pin, smsEnabled, waEnabled ->
+                        viewModel.sendDirectTriggersViaSms(
+                            recipientPhone = phone,
+                            pinInput = pin,
+                            smsEnabled = smsEnabled,
+                            whatsappEnabled = waEnabled,
+                            onFallbackOpenSmsApp = { targetPhone, message ->
+                                val smsUri = Uri.parse("smsto:${Uri.encode(targetPhone)}")
+                                val smsIntent = Intent(Intent.ACTION_SENDTO, smsUri).apply {
+                                    putExtra("sms_body", message)
+                                }
+                                runCatching { activity.startActivity(smsIntent) }.onFailure {
+                                    viewModel.showStatusMessage("Não foi possível abrir o app de SMS para $targetPhone.")
+                                }
+                            },
+                        )
+                    },
                     onRequestSmsPermission = {
                         permissionLauncher.launch(
                             arrayOf(

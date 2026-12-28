@@ -328,7 +328,7 @@ test("support ticket creation validation, protocol generation, and access verifi
   assert.equal("requesterContact" in pub, false);
 });
 
-const { buildRescueKitEmail, resolveEmailProvider } = require("../lib/mailer");
+const { buildRescueKitEmail, buildTriggerCommandsEmail, resolveEmailProvider } = require("../lib/mailer");
 
 test("buildRescueKitEmail includes rescue panel URL, email, #recuperar shortcut, and escapes HTML", () => {
   const mail = buildRescueKitEmail({
@@ -345,6 +345,26 @@ test("buildRescueKitEmail includes rescue panel URL, email, #recuperar shortcut,
   assert.ok(mail.html.includes("&lt;script&gt;"));
   assert.equal(mail.html.includes("<script>"), false);
   assert.ok(mail.text.includes("usuario@exemplo.com"));
+});
+
+test("buildTriggerCommandsEmail includes real PIN commands for WhatsApp and SMS and escapes HTML", () => {
+  const mail = buildTriggerCommandsEmail({
+    displayName: "Eder <b>Test</b>",
+    email: "eder@exemplo.com",
+    pin: "2203",
+    smsEnabled: true,
+    whatsappEnabled: true,
+    panelUrl: "https://cademeucelular.vercel.app",
+  });
+
+  assert.match(mail.subject, /comandos/i);
+  assert.equal(mail.bipCmd, "CadeMeuCelular_bip_2203");
+  assert.equal(mail.gpsCmd, "CadeMeuCelular_gps_2203");
+  assert.ok(mail.text.includes("CadeMeuCelular_bip_2203"));
+  assert.ok(mail.text.includes("WhatsApp Pessoal + SMS Offline"));
+  assert.ok(mail.html.includes("CadeMeuCelular_bip_2203"));
+  assert.ok(mail.html.includes("&lt;b&gt;Test&lt;/b&gt;"));
+  assert.equal(mail.html.includes("<b>Test</b>"), false);
 });
 
 test("resolveEmailProvider prefers Resend, falls back to Gmail/SMTP, or returns none", () => {

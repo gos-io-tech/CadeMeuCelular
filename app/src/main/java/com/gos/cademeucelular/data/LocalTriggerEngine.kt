@@ -240,3 +240,120 @@ class ClapPatternDetector(
         clapCount = 0
     }
 }
+
+/**
+ * Politica anti-falso-positivo para o Modo Palmas (100% deterministica e testavel em JVM):
+ * - Exige tela apagada (`screenInteractive == false`);
+ * - Exige tempo continuo de inatividade de tela E inatividade de movimento (padrao 60s)
+ *   antes de armar a escuta no microfone — evitando disparo ao pousar o celular no balcao;
+ * - Veta qualquer pico sonoro que ocorra junto com impacto fisico no acelerometro.
+ */
+class ClapGuardPolicy(
+    inactivityDelayMs: Long = 60_000L,
+    private val impactVetoWindowMs: Long = 1_500L,
+) {
+    var inactivityDelayMs: Long = inactivityDelayMs.coerceAtLeast(0L)
+        private set
+
+    var screenInteractive: Boolean = true
+        private set
+    var lastScreenOffAtMs: Long = 0L
+        private set
+    var lastMovementAtMs: Long = 0L
+        private set
+    var lastImpactAtMs: Long = Long.MIN_VALUE / 2
+        private set
+
+    fun initialize(isScreenInteractive: Boolean, nowMs: Long) {
+        screenInteractive = isScreenInteractive
+        lastScreenOffAtMs = if (isScreenInteractive) nowMs else nowMs
+        lastMovementAtMs = nowMs
+    }
+
+    fun updateInactivityDelayMs(delayMs: Long) {
+        inactivityDelayMs = delayMs.coerceAtLeast(0L)
+    }
+
+    fun onScreenStateChanged(isInteractive: Boolean, nowMs: Long) {
+        screenInteractive = isInteractive
+        if (!isInteractive) {
+            lastScreenOffAtMs = nowMs
+        } else {
+            lastMovementAtMs = nowMs
+        }
+    }
+
+    fun onMovementDetected(nowMs: Long, isSharpImpact: Boolean = false) {
+        lastMovementAtMs = nowMs
+        if (isSharpImpact) {
+            lastImpactAtMs = nowMs
+        }
+    }
+
+    fun onPhysicalImpact(nowMs: Long) {
+        lastImpactAtMs = nowMs
+        lastMovementAtMs = nowMs
+    }
+
+    /** Tempo restante em segundos ate armar (0 = pronto/armado se a tela estiver desligada). */
+    fun remainingCooldownSec(nowMs: Long): Int {
+        if (screenInteractive) return (inactivityDelayMs / 1000L).toInt()
+        if (inactivityDelayMs <= 0L) return 0
+        val refTime = maxOf(lastScreenOffAtMs, lastMovementAtMs)
+        val elapsed = (nowMs - refTime).coerceAtLeast(0L)
+        val remaining = (inactivityDelayMs - elapsed).coerceAtLeast(0L)
+        return ((remaining + 999L) / 1000L).toInt()
+    }
+
+    fun isArmed(nowMs: Long): Boolean {
+        if (screenInteractive) return false
+        if (inactivityDelayMs <= 0L) return true
+        val refTime = maxOf(lastScreenOffAtMs, lastMovementAtMs)
+        return (nowMs - refTime) >= inactivityDelayMs
+    }
+
+    fun isImpactVetoActive(nowMs: Long): Boolean {
+        return (nowMs - lastImpactAtMs) in 0L..impactVetoWindowMs
+    }
+
+    fun canTriggerClap(nowMs: Long): Boolean {
+        return isArmed(nowMs) && !isImpactVetoActive(nowMs)
+    }
+}
+
+object DirectTriggerMessageFormatter {
+    /**
+     * Monta o texto amigavel com as frases reais de comando para enviar por WhatsApp ou SMS
+     * para um familiar ou numero de confianca.
+     */
+    fun buildBackupCommandsText(
+        pin: String,
+        deviceLabel: String = "",
+        smsEnabled: Boolean = true,
+        whatsappEnabled: Boolean = true,
+        webPanelUrl: String = "https://cademeucelular.vercel.app",
+    ): String {
+        val cleanPin = pin.trim().ifBlank { "SEUPIN" }
+        val channels = buildList {
+            if (whatsappEnabled) add("WhatsApp")
+            if (smsEnabled) add("SMS")
+        }.joinToString(" ou ").ifBlank { "WhatsApp ou SMS" }
+        val devPart = if (deviceLabel.isNotBlank()) " (${deviceLabel.trim()})" else ""
+
+        return buildString {
+            appendLine("🔐 Comandos do meu CadêMeuCelular$devPart")
+            appendLine("Guarde esta mensagem! Se eu perder o celular, envie por $channels para o meu número:")
+            appendLine()
+            appendLine("🔊 Tocar sirene máxima: CadeMeuCelular_bip_$cleanPin")
+            appendLine("📍 Ver localização GPS: CadeMeuCelular_gps_$cleanPin")
+            appendLine("🚨 Modo Perdido: CadeMeuCelular_perdido_$cleanPin")
+            appendLine("🔇 Parar sirene: CadeMeuCelular_parar_$cleanPin")
+            appendLine("🔒 Travar tela: CadeMeuCelular_bloquear_$cleanPin")
+            appendLine("✅ Encerrar Modo Perdido: CadeMeuCelular_achei_$cleanPin")
+            if (webPanelUrl.isNotBlank()) {
+                appendLine()
+                append("🌐 Painel Web: ${webPanelUrl.trim().trimEnd('/')}")
+            }
+        }
+    }
+}

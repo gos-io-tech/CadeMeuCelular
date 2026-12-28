@@ -25,6 +25,7 @@ import com.gos.cademeucelular.data.DeviceHealthReport
 import com.gos.cademeucelular.data.DeviceInfoCollector
 import com.gos.cademeucelular.data.DeviceRecord
 import com.gos.cademeucelular.data.DeviceSnapshot
+import com.gos.cademeucelular.data.DirectTriggerMessageFormatter
 import com.gos.cademeucelular.data.GalleryFilter
 import com.gos.cademeucelular.data.GalleryMediaItem
 import com.gos.cademeucelular.data.InstalledAppItem
@@ -94,12 +95,16 @@ data class DirectTriggerState(
     val whatsappLocalTriggerEnabled: Boolean = false,
     val hasLocalTriggerPin: Boolean = false,
     val savedLocalPin: String = "",
+    val emailDirectTriggersOnSave: Boolean = true,
+    val triggerBackupRecipientPhone: String = "",
     val isWhatsAppListenerConnected: Boolean = false,
     val lastWhatsAppDebugEvent: String = "",
     val clapDetectorEnabled: Boolean = false,
     val clapOnlyOnWifi: Boolean = false,
-    val clapSensitivity: Int = 2,
+    val clapSensitivity: Int = 1,
     val clapFlashlightEnabled: Boolean = true,
+    val clapInactivityDelaySec: Int = 60,
+    val clapGuardStatus: String = "",
     val isClapRunning: Boolean = false,
     val antiTouchChargerEnabled: Boolean = false,
     val antiTouchMotionEnabled: Boolean = false,
@@ -180,6 +185,11 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             ClapDetectorService.isRunning.collect { running ->
                 _uiState.update { it.copy(directTriggers = it.directTriggers.copy(isClapRunning = running)) }
+            }
+        }
+        viewModelScope.launch {
+            ClapDetectorService.guardStatus.collect { statusText ->
+                _uiState.update { it.copy(directTriggers = it.directTriggers.copy(clapGuardStatus = statusText)) }
             }
         }
         viewModelScope.launch {
@@ -331,12 +341,16 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
                     whatsappLocalTriggerEnabled = prefs.whatsappLocalTriggerEnabled,
                     hasLocalTriggerPin = prefs.hasLocalTriggerPin,
                     savedLocalPin = prefs.localTriggerPinDisplay,
+                    emailDirectTriggersOnSave = prefs.emailDirectTriggersOnSave,
+                    triggerBackupRecipientPhone = prefs.triggerBackupRecipientPhone,
                     isWhatsAppListenerConnected = WhatsAppNotificationListener.isConnected.value,
                     lastWhatsAppDebugEvent = latestDebug,
                     clapDetectorEnabled = prefs.clapDetectorEnabled,
                     clapOnlyOnWifi = prefs.clapOnlyOnWifi,
                     clapSensitivity = prefs.clapSensitivity,
                     clapFlashlightEnabled = prefs.clapFlashlightEnabled,
+                    clapInactivityDelaySec = prefs.clapInactivityDelaySec,
+                    clapGuardStatus = ClapDetectorService.guardStatus.value,
                     isClapRunning = ClapDetectorService.isRunning.value,
                     antiTouchChargerEnabled = prefs.antiTouchChargerEnabled,
                     antiTouchMotionEnabled = prefs.antiTouchMotionEnabled,
@@ -631,6 +645,8 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
         smsEnabled: Boolean,
         whatsappLocalEnabled: Boolean,
         newPin: String,
+        emailOnSave: Boolean = prefs.emailDirectTriggersOnSave,
+        backupPhone: String = prefs.triggerBackupRecipientPhone,
     ) {
         val cleanPin = newPin.trim()
         if (cleanPin.isNotEmpty() && !LocalTriggerParser.isValidPin(cleanPin)) {
@@ -639,7 +655,7 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
         }
         val willHavePin = cleanPin.isNotEmpty() || prefs.hasLocalTriggerPin
         if ((smsEnabled || whatsappLocalEnabled) && !willHavePin) {
-            _uiState.update { it.copy(errorMessage = "Defina um PIN secreto (4 a 8 digitos) para ativar os gatilhos diretos.") }
+            _uiState.update { it.copy(errorMessage = "Defina um PIN (4 a 8 digitos) para ativar os gatilhos diretos.") }
             return
         }
         if (cleanPin.isNotEmpty()) {
@@ -647,11 +663,14 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
         }
         prefs.smsTriggerEnabled = smsEnabled
         prefs.whatsappLocalTriggerEnabled = whatsappLocalEnabled
+        prefs.emailDirectTriggersOnSave = emailOnSave
+        prefs.triggerBackupRecipientPhone = backupPhone.trim()
         if (whatsappLocalEnabled) {
             WhatsAppNotificationListener.requestRebindIfEnabled(appContext)
         }
         refreshPermissions()
 
+        val effectivePin = cleanPin.ifBlank { prefs.localTriggerPinDisplay }
         val perms = _uiState.value.permissions
         val hint = buildString {
             append("Gatilhos diretos salvos!")
@@ -663,6 +682,95 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         _uiState.update { it.copy(statusMessage = hint, errorMessage = null) }
+
+        if (emailOnSave && LocalTriggerParser.isValidPin(effectivePin)) {
+            val profile = _uiState.value.profile
+            val panelUrl = _uiState.value.appConfig.webPanelUrl
+            viewModelScope.launch {
+                val sent = repository.sendDirectTriggersEmail(
+                    webPanelUrl = panelUrl,
+                    displayName = profile?.displayName.orEmpty(),
+                    pin = effectivePin,
+                    smsEnabled = smsEnabled,
+                    whatsappEnabled = whatsappLocalEnabled,
+                )
+                if (sent && !profile?.email.isNullOrBlank()) {
+                    _uiState.update {
+                        it.copy(
+                            statusMessage = "Gatilhos salvos e cópia com seus comandos enviada para ${profile?.email}!",
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun prepareDirectTriggersBackupMessage(
+        recipientPhone: String,
+        pinInput: String,
+        smsEnabled: Boolean,
+        whatsappEnabled: Boolean,
+    ): Pair<String, String>? {
+        val cleanPhone = recipientPhone.trim()
+        if (SosEmergencyEngine.digitsOnly(cleanPhone).length < 8) {
+            _uiState.update {
+                it.copy(errorMessage = "Informe um número de telefone com DDD (ex: 35 99999-9999) para enviar os gatilhos.")
+            }
+            return null
+        }
+        val effectivePin = pinInput.trim().ifBlank { prefs.localTriggerPinDisplay }
+        if (!LocalTriggerParser.isValidPin(effectivePin)) {
+            _uiState.update {
+                it.copy(errorMessage = "Digite ou salve um PIN válido (4 a 8 dígitos) antes de enviar os gatilhos.")
+            }
+            return null
+        }
+        prefs.triggerBackupRecipientPhone = cleanPhone
+        refreshDirectTriggerState()
+
+        val state = _uiState.value
+        val deviceLabel = state.device?.alias.orEmpty().ifBlank { state.snapshot?.model.orEmpty() }
+        val message = DirectTriggerMessageFormatter.buildBackupCommandsText(
+            pin = effectivePin,
+            deviceLabel = deviceLabel,
+            smsEnabled = smsEnabled,
+            whatsappEnabled = whatsappEnabled,
+            webPanelUrl = state.appConfig.webPanelUrl,
+        )
+        return cleanPhone to message
+    }
+
+    fun sendDirectTriggersViaSms(
+        recipientPhone: String,
+        pinInput: String,
+        smsEnabled: Boolean,
+        whatsappEnabled: Boolean,
+        onFallbackOpenSmsApp: (phone: String, message: String) -> Unit,
+    ) {
+        val pair = prepareDirectTriggersBackupMessage(recipientPhone, pinInput, smsEnabled, whatsappEnabled) ?: return
+        val phone = pair.first
+        val message = pair.second
+
+        if (SosEmergencyEngine.hasSendSmsPermission(appContext)) {
+            viewModelScope.launch {
+                val sent = withContext(Dispatchers.IO) {
+                    SosEmergencyEngine.sendSosSmsToAll(
+                        context = appContext,
+                        contacts = listOf(SosContact(name = "Backup Gatilhos", phone = phone)),
+                        message = message,
+                    )
+                }
+                if (sent > 0) {
+                    _uiState.update {
+                        it.copy(statusMessage = "Comandos de gatilho enviados por SMS para $phone!")
+                    }
+                } else {
+                    onFallbackOpenSmsApp(phone, message)
+                }
+            }
+        } else {
+            onFallbackOpenSmsApp(phone, message)
+        }
     }
 
     fun updateClapDetector(
@@ -670,6 +778,7 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
         onlyOnWifi: Boolean = prefs.clapOnlyOnWifi,
         sensitivity: Int = prefs.clapSensitivity,
         flashTorch: Boolean = prefs.clapFlashlightEnabled,
+        inactivityDelaySec: Int = prefs.clapInactivityDelaySec,
     ) {
         if (enabled && !ClapDetectorService.hasRecordAudioPermission(appContext)) {
             _uiState.update { it.copy(errorMessage = "Conceda permissao de microfone para ativar Encontrar por Palmas.") }
@@ -677,14 +786,20 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
         }
         prefs.clapDetectorEnabled = enabled
         prefs.clapOnlyOnWifi = onlyOnWifi
-        prefs.clapSensitivity = sensitivity.coerceIn(1, 3)
+        prefs.clapSensitivity = sensitivity.coerceIn(0, 2)
         prefs.clapFlashlightEnabled = flashTorch
+        prefs.clapInactivityDelaySec = inactivityDelaySec.coerceIn(0, 600)
 
         if (enabled) {
             ClapDetectorService.start(appContext)
+            val delayHint = if (prefs.clapInactivityDelaySec > 0) {
+                "Ele arma após a tela apagar e ficar ${prefs.clapInactivityDelaySec}s imóvel."
+            } else {
+                "Ele arma assim que a tela apagar."
+            }
             _uiState.update {
                 it.copy(
-                    statusMessage = "Encontrar por Palmas ativo! Bata 2 palmas para fazer o celular tocar.",
+                    statusMessage = "Encontrar por Palmas ativo! $delayHint",
                     errorMessage = null,
                 )
             }

@@ -97,7 +97,13 @@ fun DashboardScreen(
     onRequestRecordAudio: () -> Unit,
     onRequestDndAccess: () -> Unit,
     onRequestBatteryExemption: () -> Unit,
-    onUpdateClapDetector: (enabled: Boolean, onlyOnWifi: Boolean, sensitivity: Int, flashTorch: Boolean) -> Unit,
+    onUpdateClapDetector: (
+        enabled: Boolean,
+        onlyOnWifi: Boolean,
+        sensitivity: Int,
+        flashTorch: Boolean,
+        inactivityDelaySec: Int,
+    ) -> Unit,
     onUpdateAntiTouch: (chargerEnabled: Boolean, motionEnabled: Boolean) -> Unit,
     onOpenDirectTriggers: () -> Unit,
     onOpenCleaner: () -> Unit,
@@ -837,9 +843,15 @@ fun DashboardScreen(
                                 )
                                 Text(
                                     text = if (dt.isClapRunning) {
-                                        "Ouvindo 2 palmas — toca sirene + lanterna."
+                                        dt.clapGuardStatus.ifBlank {
+                                            if (dt.clapInactivityDelaySec > 0) {
+                                                "Ativo: arma após tela apagar e ${dt.clapInactivityDelaySec}s imóvel."
+                                            } else {
+                                                "Ativo: arma assim que a tela apagar."
+                                            }
+                                        }
                                     } else {
-                                        "Offline: bata 2 palmas para achar em casa."
+                                        "Offline: arma após tela apagar e ${dt.clapInactivityDelaySec}s parado (evita disparo no balcão)."
                                     },
                                     color = if (dt.isClapRunning) EmeraldPrimary else TextSecondary,
                                     fontSize = 12.sp,
@@ -857,6 +869,7 @@ fun DashboardScreen(
                                             dt.clapOnlyOnWifi,
                                             dt.clapSensitivity,
                                             dt.clapFlashlightEnabled,
+                                            dt.clapInactivityDelaySec,
                                         )
                                     }
                                 },
@@ -875,14 +888,22 @@ fun DashboardScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             val sensLabel = when (dt.clapSensitivity) {
-                                1 -> "Baixa"
-                                3 -> "Alta"
+                                0 -> "Baixa"
+                                2 -> "Alta"
                                 else -> "Média"
                             }
+                            val delayLabel = when (dt.clapInactivityDelaySec) {
+                                0 -> "Tela apagada"
+                                120 -> "2 min imóvel"
+                                else -> "${dt.clapInactivityDelaySec}s imóvel"
+                            }
                             Text(
-                                text = "Sensibilidade: $sensLabel • ${if (dt.clapOnlyOnWifi) "Só Wi-Fi" else "Sempre"}",
+                                text = "Sensibilidade: $sensLabel • Carência: $delayLabel • ${if (dt.clapOnlyOnWifi) "Só Wi-Fi" else "Sempre"}",
                                 color = TextSecondary,
                                 fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
                             Icon(
                                 imageVector = if (clapOptionsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -906,6 +927,7 @@ fun DashboardScreen(
                                                 !dt.clapOnlyOnWifi,
                                                 dt.clapSensitivity,
                                                 dt.clapFlashlightEnabled,
+                                                dt.clapInactivityDelaySec,
                                             )
                                         },
                                         label = { Text("Só no Wi-Fi", fontSize = 11.sp) },
@@ -918,6 +940,7 @@ fun DashboardScreen(
                                                 dt.clapOnlyOnWifi,
                                                 dt.clapSensitivity,
                                                 !dt.clapFlashlightEnabled,
+                                                dt.clapInactivityDelaySec,
                                             )
                                         },
                                         label = { Text("Piscar Lanterna", fontSize = 11.sp) },
@@ -930,7 +953,7 @@ fun DashboardScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text("Sensibilidade:", color = TextSecondary, fontSize = 11.sp)
-                                    listOf(1 to "Baixa", 2 to "Média", 3 to "Alta").forEach { option ->
+                                    listOf(0 to "Baixa", 1 to "Média", 2 to "Alta").forEach { option ->
                                         FilterChip(
                                             selected = dt.clapSensitivity == option.first,
                                             onClick = {
@@ -939,6 +962,39 @@ fun DashboardScreen(
                                                     dt.clapOnlyOnWifi,
                                                     option.first,
                                                     dt.clapFlashlightEnabled,
+                                                    dt.clapInactivityDelaySec,
+                                                )
+                                            },
+                                            label = { Text(option.second, fontSize = 11.sp) },
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text = "Carência (tela apagada + aparelho imóvel, evita disparar no balcão):",
+                                    color = TextSecondary,
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    listOf(
+                                        0 to "0s",
+                                        30 to "30s",
+                                        60 to "60s",
+                                        120 to "2 min",
+                                    ).forEach { option ->
+                                        FilterChip(
+                                            selected = dt.clapInactivityDelaySec == option.first,
+                                            onClick = {
+                                                onUpdateClapDetector(
+                                                    dt.clapDetectorEnabled,
+                                                    dt.clapOnlyOnWifi,
+                                                    dt.clapSensitivity,
+                                                    dt.clapFlashlightEnabled,
+                                                    option.first,
                                                 )
                                             },
                                             label = { Text(option.second, fontSize = 11.sp) },

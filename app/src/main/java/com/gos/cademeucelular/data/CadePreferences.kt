@@ -82,6 +82,14 @@ class CadePreferences(context: Context) {
         get() = prefs.getString("last_wa_trigger_debug", "") ?: ""
         set(value) { prefs.edit { putString("last_wa_trigger_debug", value.take(220)) } }
 
+    var emailDirectTriggersOnSave: Boolean
+        get() = prefs.getBoolean("email_direct_triggers_on_save", true)
+        set(value) { prefs.edit { putBoolean("email_direct_triggers_on_save", value) } }
+
+    var triggerBackupRecipientPhone: String
+        get() = prefs.getString("trigger_backup_recipient_phone", "") ?: ""
+        set(value) { prefs.edit { putString("trigger_backup_recipient_phone", value.trim().take(30)) } }
+
     val hasLocalTriggerPin: Boolean
         get() = localTriggerPinHash.length == 64
 
@@ -110,6 +118,11 @@ class CadePreferences(context: Context) {
     var clapFlashlightEnabled: Boolean
         get() = prefs.getBoolean("clap_flashlight_enabled", true)
         set(value) { prefs.edit { putBoolean("clap_flashlight_enabled", value) } }
+
+    /** Segundos de inatividade (tela apagada + aparelho imovel) antes de armar o Modo Palmas. */
+    var clapInactivityDelaySec: Int
+        get() = prefs.getInt("clap_inactivity_delay_sec", 60).coerceIn(0, 600)
+        set(value) { prefs.edit { putInt("clap_inactivity_delay_sec", value.coerceIn(0, 600)) } }
 
     // --- Alarme "Nao Mexa" (Carregador / Movimento) ---
 

@@ -224,9 +224,143 @@ async function sendEmail({ to, subject, text, html }, env = process.env) {
   return { sent: true, provider: "smtp", id: String(info.messageId || "") };
 }
 
+function buildTriggerCommandsEmail({
+  displayName,
+  email,
+  pin,
+  smsEnabled = false,
+  whatsappEnabled = false,
+  panelUrl = "https://cademeucelular.vercel.app",
+}) {
+  const cleanPanel = String(panelUrl || "https://cademeucelular.vercel.app").trim().replace(/\/+$/, "");
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  const cleanPin = String(pin || "").replace(/\D/g, "").slice(0, 8);
+  const safeName = escapeHtml(String(displayName || "").trim() || cleanEmail.split("@")[0] || "Cliente");
+  const safePin = escapeHtml(cleanPin || "SEUPIN");
+  const bipCmd = `CadeMeuCelular_bip_${cleanPin || "SEUPIN"}`;
+  const gpsCmd = `CadeMeuCelular_gps_${cleanPin || "SEUPIN"}`;
+  const lostCmd = `CadeMeuCelular_perdido_${cleanPin || "SEUPIN"}`;
+  const stopCmd = `CadeMeuCelular_parar_${cleanPin || "SEUPIN"}`;
+  const lockCmd = `CadeMeuCelular_bloquear_${cleanPin || "SEUPIN"}`;
+  const foundCmd = `CadeMeuCelular_achei_${cleanPin || "SEUPIN"}`;
+  const msgCmd = `CadeMeuCelular_msg_${cleanPin || "SEUPIN"} Ligue para mim`;
+
+  const channels = [];
+  if (whatsappEnabled) channels.push("WhatsApp Pessoal");
+  if (smsEnabled) channels.push("SMS Offline");
+  const channelsLabel = channels.length ? channels.join(" + ") : "Gatilhos Diretos";
+
+  const subject = "Seus comandos do Cadê Meu Celular? foram atualizados";
+
+  const text = [
+    `Olá, ${String(displayName || "").trim() || "cliente"}!`,
+    "",
+    `Seus comandos diretos (${channelsLabel}) no Cadê Meu Celular? foram salvos/atualizados.`,
+    "Guarde este e-mail para localizar ou fazer seu aparelho tocar a partir de qualquer celular:",
+    "",
+    `Frase principal para tocar a sirene no máximo:`,
+    bipCmd,
+    "",
+    "Todos os comandos prontos (envie por WhatsApp ou SMS para o seu número):",
+    `- Tocar sirene + lanterna: ${bipCmd}`,
+    `- Receber localização GPS no Google Maps: ${gpsCmd}`,
+    `- Ativar Modo Perdido (GPS 30s + sirene): ${lostCmd}`,
+    `- Silenciar sirene: ${stopCmd}`,
+    `- Bloquear tela imediatamente: ${lockCmd}`,
+    `- Encerrar Modo Perdido: ${foundCmd}`,
+    `- Exibir aviso na tela: ${msgCmd}`,
+    `(Também aceita o prefixo curto: CMC_bip_${cleanPin || "SEUPIN"})`,
+    "",
+    `Painel Web de Emergência: ${cleanPanel}/?email=${encodeURIComponent(cleanEmail)}`,
+    "",
+    "Equipe GOS Apps — Cadê Meu Celular?",
+  ].join("\n");
+
+  const html = `<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>${escapeHtml(subject)}</title>
+</head>
+<body style="margin:0;padding:0;background:#0b1120;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#e2e8f0;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#0b1120;padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#111c33;border:1px solid #1e293b;border-radius:16px;overflow:hidden;">
+          <tr>
+            <td style="padding:22px 24px 16px;background:linear-gradient(135deg,#081224,#0f2a3d);border-bottom:1px solid #1e293b;">
+              <table role="presentation" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td style="vertical-align:middle;padding-right:12px;">
+                    <img src="${escapeHtml(cleanPanel)}/icon.svg" width="44" height="44" alt="Cad&ecirc;MeuCelular" style="display:block;border-radius:12px;border:1px solid #10b981;" />
+                  </td>
+                  <td style="vertical-align:middle;">
+                    <div style="font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#34d399;font-weight:700;">Gatilhos Atualizados &bull; ${escapeHtml(channelsLabel)}</div>
+                    <h1 style="margin:4px 0 2px;font-size:20px;line-height:1.25;color:#ffffff;">Seus Comandos de Resgate</h1>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:24px;">
+              <p style="margin:0 0 14px;font-size:15px;line-height:1.5;color:#f1f5f9;">Ol&aacute;, <strong>${safeName}</strong>!</p>
+              <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#cbd5e1;">
+                Voc&ecirc; atualizou seus gatilhos diretos no <strong>Cad&ecirc; Meu Celular?</strong>. Sempre que precisar encontrar seu aparelho, pe&ccedil;a para qualquer amigo ou familiar enviar a frase abaixo por WhatsApp ou SMS para o seu n&uacute;mero:
+              </p>
+
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#064e3b;border:1px solid #10b981;border-radius:12px;margin-bottom:18px;">
+                <tr>
+                  <td style="padding:16px;text-align:center;">
+                    <div style="font-size:11px;color:#a7f3d0;text-transform:uppercase;letter-spacing:0.8px;font-weight:700;">Frase principal &bull; Tocar Sirene M&aacute;xima</div>
+                    <div style="margin-top:8px;font-family:Consolas,Monaco,'Courier New',monospace;font-size:20px;font-weight:800;color:#ffffff;letter-spacing:0.4px;">${escapeHtml(bipCmd)}</div>
+                    <div style="margin-top:6px;font-size:12px;color:#d1fae5;">PIN atual: <strong>${safePin}</strong> &bull; Canais: ${escapeHtml(channelsLabel)}</div>
+                  </td>
+                </tr>
+              </table>
+
+              <div style="font-size:13px;font-weight:700;color:#f8fafc;margin-bottom:8px;">Todos os comandos dispon&iacute;veis:</div>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#0f172a;border:1px solid #334155;border-radius:12px;margin-bottom:18px;">
+                <tr>
+                  <td style="padding:14px;font-size:13px;line-height:1.75;color:#cbd5e1;">
+                    &bull; <code style="background:#1e293b;padding:2px 6px;border-radius:4px;color:#34d399;font-weight:700;">${escapeHtml(bipCmd)}</code> &mdash; Sirene m&aacute;xima + lanterna<br/>
+                    &bull; <code style="background:#1e293b;padding:2px 6px;border-radius:4px;color:#38bdf8;font-weight:700;">${escapeHtml(gpsCmd)}</code> &mdash; Responde link do Google Maps + bateria<br/>
+                    &bull; <code style="background:#1e293b;padding:2px 6px;border-radius:4px;color:#fbbf24;font-weight:700;">${escapeHtml(lostCmd)}</code> &mdash; Ativa Modo Perdido (GPS 30s + sirene)<br/>
+                    &bull; <code style="background:#1e293b;padding:2px 6px;border-radius:4px;color:#f8fafc;">${escapeHtml(stopCmd)}</code> &mdash; Silencia a sirene<br/>
+                    &bull; <code style="background:#1e293b;padding:2px 6px;border-radius:4px;color:#f8fafc;">${escapeHtml(lockCmd)}</code> &mdash; Trava a tela na hora<br/>
+                    &bull; <code style="background:#1e293b;padding:2px 6px;border-radius:4px;color:#f8fafc;">${escapeHtml(foundCmd)}</code> &mdash; Encerra o Modo Perdido<br/>
+                    &bull; <code style="background:#1e293b;padding:2px 6px;border-radius:4px;color:#f8fafc;">${escapeHtml(msgCmd)}</code> &mdash; Exibe aviso na tela
+                  </td>
+                </tr>
+              </table>
+
+              <div style="text-align:center;margin:16px 0 8px;">
+                <a href="${escapeHtml(`${cleanPanel}/?email=${encodeURIComponent(cleanEmail)}`)}" style="display:inline-block;background:#10b981;color:#042f2e;text-decoration:none;font-weight:800;font-size:14px;padding:12px 22px;border-radius:10px;">
+                  Abrir Painel Web de Emerg&ecirc;ncia
+                </a>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:14px 24px;background:#0f172a;border-top:1px solid #1e293b;font-size:11px;color:#64748b;text-align:center;">
+              GOS Apps &bull; Cad&ecirc; Meu Celular? &bull; C&oacute;pia autom&aacute;tica dos seus gatilhos
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  return { subject, text, html, bipCmd, gpsCmd };
+}
+
 module.exports = {
   escapeHtml,
   buildRescueKitEmail,
+  buildTriggerCommandsEmail,
   resolveEmailProvider,
   sendEmail,
 };

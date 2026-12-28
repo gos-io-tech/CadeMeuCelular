@@ -487,4 +487,53 @@ class CadeDomainTest {
         assertTrue(msgWithoutGps.contains("SOCORRO"))
         assertFalse(msgWithoutGps.contains("https://maps.google.com"))
     }
+
+    @Test
+    fun clapGuardPolicy_requiresScreenOff60sStillnessAndVetoesTableImpact() {
+        val guard = com.gos.cademeucelular.data.ClapGuardPolicy(
+            inactivityDelayMs = 60_000L,
+            impactVetoWindowMs = 1_500L,
+        )
+        // Comeca com tela ligada: nunca arma
+        guard.initialize(isScreenInteractive = true, nowMs = 1_000L)
+        assertFalse(guard.isArmed(1_000L))
+        assertFalse(guard.isArmed(120_000L))
+
+        // Tela apaga em t = 10_000ms
+        guard.onScreenStateChanged(isInteractive = false, nowMs = 10_000L)
+        assertFalse(guard.isArmed(40_000L)) // apenas 30s
+
+        // Usuario pousa o celular no balcao em t = 45_000ms -> impacto fisico reinicia 60s e veta som
+        guard.onPhysicalImpact(nowMs = 45_000L)
+        assertTrue(guard.isImpactVetoActive(45_500L))
+        assertFalse(guard.canTriggerClap(45_500L))
+        assertFalse(guard.isArmed(100_000L)) // apenas 55s desde o pouso no balcao
+
+        // Apos 60s completos imovel com tela apagada (t = 105_000ms): arma e aceita palmas!
+        assertTrue(guard.isArmed(105_000L))
+        assertFalse(guard.isImpactVetoActive(105_000L))
+        assertTrue(guard.canTriggerClap(105_000L))
+
+        // Se a tela acender novamente, desarma imediatamente
+        guard.onScreenStateChanged(isInteractive = true, nowMs = 106_000L)
+        assertFalse(guard.isArmed(106_000L))
+        assertFalse(guard.canTriggerClap(106_000L))
+    }
+
+    @Test
+    fun directTriggerMessageFormatter_buildsReadyBackupCommandsWithRealPin() {
+        val msg = com.gos.cademeucelular.data.DirectTriggerMessageFormatter.buildBackupCommandsText(
+            pin = "2203",
+            deviceLabel = "Galaxy S24",
+            smsEnabled = true,
+            whatsappEnabled = true,
+            webPanelUrl = "https://cademeucelular.vercel.app/",
+        )
+        assertTrue(msg.contains("Galaxy S24"))
+        assertTrue(msg.contains("CadeMeuCelular_bip_2203"))
+        assertTrue(msg.contains("CadeMeuCelular_gps_2203"))
+        assertTrue(msg.contains("CadeMeuCelular_parar_2203"))
+        assertTrue(msg.contains("WhatsApp ou SMS"))
+        assertTrue(msg.contains("https://cademeucelular.vercel.app"))
+    }
 }

@@ -209,6 +209,40 @@ class CadeRepository {
         }.getOrDefault(false)
     }
 
+    /**
+     * Envia para o e-mail verificado do proprio usuario uma copia atualizada das frases reais
+     * de gatilho (ex.: CadeMeuCelular_bip_<PIN>) sempre que o usuario salvar/alterar os gatilhos.
+     */
+    suspend fun sendDirectTriggersEmail(
+        webPanelUrl: String,
+        displayName: String,
+        pin: String,
+        smsEnabled: Boolean,
+        whatsappEnabled: Boolean,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val idToken = auth.currentUser?.getIdToken(false)?.await()?.token ?: return@withContext false
+        val base = webPanelUrl.trim().trimEnd('/').ifBlank { "https://cademeucelular.vercel.app" }
+        val payload = JSONObject()
+            .put("type", "trigger_commands")
+            .put("displayName", displayName.trim().take(80))
+            .put("pin", pin.trim())
+            .put("smsEnabled", smsEnabled)
+            .put("whatsappEnabled", whatsappEnabled)
+            .toString()
+        val req = Request.Builder()
+            .url("$base/api/welcome-email")
+            .addHeader("Authorization", "Bearer $idToken")
+            .post(payload.toRequestBody(jsonType))
+            .build()
+        runCatching {
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use false
+                val json = runCatching { JSONObject(resp.body?.string().orEmpty()) }.getOrNull()
+                json?.optBoolean("sent", false) ?: false
+            }
+        }.getOrDefault(false)
+    }
+
     /** Cria nova conta com e-mail/senha validos e provisiona 7 dias de teste gratis no Firestore. */
     suspend fun signUp(
         email: String,

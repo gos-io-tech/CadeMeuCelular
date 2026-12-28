@@ -70,12 +70,21 @@ import com.gos.cademeucelular.ui.theme.CyanAccent
 import com.gos.cademeucelular.ui.theme.EmeraldPrimary
 import com.gos.cademeucelular.ui.theme.TextPrimary
 import com.gos.cademeucelular.ui.theme.TextSecondary
+import com.gos.cademeucelular.ui.theme.WhatsAppGreen
 
 @Composable
 fun VaultScreen(
     state: CadeUiState,
     onSaveVault: (alias: String, imei: String, invoice: String, trustedName: String, trustedPhone: String) -> Unit,
-    onSaveDirectTriggers: (smsEnabled: Boolean, whatsappLocalEnabled: Boolean, pin: String) -> Unit,
+    onSaveDirectTriggers: (
+        smsEnabled: Boolean,
+        whatsappLocalEnabled: Boolean,
+        pin: String,
+        emailOnSave: Boolean,
+        backupPhone: String,
+    ) -> Unit,
+    onSendTriggersWhatsApp: (phone: String, pin: String, smsEnabled: Boolean, whatsappEnabled: Boolean) -> Unit,
+    onSendTriggersSms: (phone: String, pin: String, smsEnabled: Boolean, whatsappEnabled: Boolean) -> Unit,
     onRequestSmsPermission: () -> Unit,
     onOpenNotificationAccessSettings: () -> Unit,
     onRebindWhatsAppListener: () -> Unit,
@@ -102,6 +111,14 @@ fun VaultScreen(
     var smsEnabled by remember { mutableStateOf(state.directTriggers.smsTriggerEnabled) }
     var waLocalEnabled by remember { mutableStateOf(state.directTriggers.whatsappLocalTriggerEnabled) }
     var localPin by remember { mutableStateOf(state.directTriggers.savedLocalPin) }
+    var emailTriggersOnSave by remember { mutableStateOf(state.directTriggers.emailDirectTriggersOnSave) }
+    var backupPhone by remember {
+        mutableStateOf(
+            state.directTriggers.triggerBackupRecipientPhone.ifBlank {
+                state.profile?.trustedContactPhone.orEmpty()
+            },
+        )
+    }
 
     LaunchedEffect(state.device?.deviceId, state.profile?.uid) {
         alias = state.device?.alias.orEmpty().ifBlank { state.snapshot?.alias.orEmpty() }
@@ -109,6 +126,9 @@ fun VaultScreen(
         invoice = state.device?.invoiceNote.orEmpty()
         trustedName = state.profile?.trustedContactName.orEmpty()
         trustedPhone = state.profile?.trustedContactPhone.orEmpty()
+        if (backupPhone.isBlank() && !state.profile?.trustedContactPhone.isNullOrBlank()) {
+            backupPhone = state.profile?.trustedContactPhone.orEmpty()
+        }
     }
 
     LaunchedEffect(autoDetectedImei) {
@@ -121,11 +141,17 @@ fun VaultScreen(
         state.directTriggers.smsTriggerEnabled,
         state.directTriggers.whatsappLocalTriggerEnabled,
         state.directTriggers.savedLocalPin,
+        state.directTriggers.emailDirectTriggersOnSave,
+        state.directTriggers.triggerBackupRecipientPhone,
     ) {
         smsEnabled = state.directTriggers.smsTriggerEnabled
         waLocalEnabled = state.directTriggers.whatsappLocalTriggerEnabled
+        emailTriggersOnSave = state.directTriggers.emailDirectTriggersOnSave
         if (localPin.isBlank() && state.directTriggers.savedLocalPin.isNotBlank()) {
             localPin = state.directTriggers.savedLocalPin
+        }
+        if (backupPhone.isBlank() && state.directTriggers.triggerBackupRecipientPhone.isNotBlank()) {
+            backupPhone = state.directTriggers.triggerBackupRecipientPhone
         }
     }
 
@@ -486,9 +512,121 @@ fun VaultScreen(
                     }
                 }
 
+                // Opcao de envio automatico por e-mail ao salvar/modificar gatilhos
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = BgCardElevated,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "Enviar comandos para meu e-mail ao salvar",
+                                color = TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = state.profile?.email?.let { "Envia automaticamente para $it sempre que você alterar." }
+                                    ?: "Envia automaticamente uma cópia para o e-mail da sua conta.",
+                                color = TextSecondary,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                            )
+                        }
+                        Switch(
+                            checked = emailTriggersOnSave,
+                            onCheckedChange = { emailTriggersOnSave = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color(0xFF042F2E),
+                                checkedTrackColor = EmeraldPrimary,
+                            ),
+                        )
+                    }
+                }
+
+                // Enviar gatilhos diretamente para um numero indicado via WhatsApp ou SMS
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = BgCardElevated,
+                    border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Enviar gatilhos para um número (SMS ou WhatsApp)",
+                            color = CyanAccent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "Indique o celular de um familiar ou seu outro número para já deixar os comandos salvos lá.",
+                            color = TextSecondary,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                        )
+                        OutlinedTextField(
+                            value = backupPhone,
+                            onValueChange = { backupPhone = it },
+                            label = { Text("Telefone com DDD") },
+                            placeholder = { Text("Ex: 35 99999-8888") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(
+                                onClick = {
+                                    onSendTriggersWhatsApp(backupPhone, localPin, smsEnabled, waLocalEnabled)
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = WhatsAppGreen,
+                                    contentColor = Color(0xFF042F1A),
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.size(4.dp))
+                                Text("WhatsApp", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onSendTriggersSms(backupPhone, localPin, smsEnabled, waLocalEnabled)
+                                },
+                                border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.55f)),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Default.Sms, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.size(4.dp))
+                                Text("Enviar SMS", color = CyanAccent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+
                 Button(
                     onClick = {
-                        onSaveDirectTriggers(smsEnabled, waLocalEnabled, localPin)
+                        onSaveDirectTriggers(
+                            smsEnabled,
+                            waLocalEnabled,
+                            localPin,
+                            emailTriggersOnSave,
+                            backupPhone,
+                        )
                     },
                     enabled = !state.isBusy,
                     colors = ButtonDefaults.buttonColors(
