@@ -536,4 +536,25 @@ class CadeDomainTest {
         assertTrue(msg.contains("WhatsApp ou SMS"))
         assertTrue(msg.contains("https://cademeucelular.vercel.app"))
     }
+
+    @Test
+    fun alarmFlipDetector_silencesOnFaceFlipAfterGraceAndRejectsBriefVibration() {
+        // Caso 1: comeca com tela para cima -> vira tela para baixo
+        val flipDown = com.gos.cademeucelular.service.AlarmFlipDetector(startedAtMs = 1_000L)
+        assertFalse(flipDown.onAccelerometerZ(z = 9.8f, nowMs = 1_100L))
+        // Durante a carencia inicial (1.2s) nao desliga mesmo virado
+        assertFalse(flipDown.onAccelerometerZ(z = -9.5f, nowMs = 1_800L))
+        // Apos carencia, pulso curto (< 250ms) por vibracao nao desliga
+        assertFalse(flipDown.onAccelerometerZ(z = -8.5f, nowMs = 2_300L))
+        assertFalse(flipDown.onAccelerometerZ(z = 9.0f, nowMs = 2_400L))
+        // Virada sustentada (>= 250ms) silencia o alarme!
+        assertFalse(flipDown.onAccelerometerZ(z = -9.1f, nowMs = 2_500L))
+        assertTrue(flipDown.onAccelerometerZ(z = -9.2f, nowMs = 2_760L))
+
+        // Caso 2: comeca ja de tela para baixo -> virar de tela para cima tambem silencia!
+        val flipUp = com.gos.cademeucelular.service.AlarmFlipDetector(startedAtMs = 5_000L)
+        assertFalse(flipUp.onAccelerometerZ(z = -9.6f, nowMs = 5_100L))
+        assertFalse(flipUp.onAccelerometerZ(z = 8.9f, nowMs = 6_400L))
+        assertTrue(flipUp.onAccelerometerZ(z = 9.2f, nowMs = 6_700L))
+    }
 }

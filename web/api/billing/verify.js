@@ -12,8 +12,10 @@ const {
 } = require("../../lib/firebaseAdmin");
 
 const ALLOWED_PRODUCTS = {
-  cmc_annual_4990: { planType: "annual", days: 365 },
-  cmc_family_8990: { planType: "family", days: 365 },
+  cmc_annual_5000: { planType: "individual", days: 365, maxAccounts: 1 },
+  cmc_family_7000: { planType: "family", days: 365, maxAccounts: 3 },
+  cmc_annual_4990: { planType: "individual", days: 365, maxAccounts: 1 },
+  cmc_family_8990: { planType: "family", days: 365, maxAccounts: 3 },
 };
 
 /**
@@ -91,6 +93,7 @@ module.exports = async function handler(req, res) {
           email: decoded.email || userData.email || "",
           subscriptionStatus: "active",
           planType: plan.planType,
+          maxAccounts: plan.maxAccounts,
           paidUntil: paidUntilTs,
           updatedAt: nowTs,
         },

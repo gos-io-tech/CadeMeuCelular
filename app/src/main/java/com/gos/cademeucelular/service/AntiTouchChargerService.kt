@@ -20,7 +20,6 @@ import com.gos.cademeucelular.CadeApplication
 import com.gos.cademeucelular.MainActivity
 import com.gos.cademeucelular.R
 import com.gos.cademeucelular.data.CadePreferences
-import com.gos.cademeucelular.ui.LostAlertActivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -142,15 +141,16 @@ class AntiTouchChargerService : Service(), SensorEventListener {
     private fun triggerAlert(reason: String) {
         if (AlarmController.isRinging.value) return
         val prefs = CadePreferences(applicationContext)
-        AlarmController.startAlarm(applicationContext, flashTorch = true)
-        val alertIntent = LostAlertActivity.createIntent(
+        val requirePin = prefs.hasLocalTriggerPin
+        AlarmController.startAlarm(
             context = applicationContext,
-            message = reason,
+            flashTorch = true,
+            requirePinToStop = requirePin,
+            alertTitle = if (requirePin) "ALARME ANTIFURTO — Modo Não Mexa" else "ALERTA — Modo Não Mexa",
+            alertMessage = reason,
             callbackPhone = prefs.lostCallbackPhone,
-            alarmActive = true,
-            requirePin = true,
+            launchFullScreenUi = true,
         )
-        runCatching { startActivity(alertIntent) }
     }
 
     override fun onDestroy() {

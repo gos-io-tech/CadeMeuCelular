@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -56,6 +57,11 @@ private val CadeTypography = Typography(
         lineHeight = 22.sp,
         fontWeight = FontWeight.Bold,
     ),
+    bodyLarge = TextStyle(
+        fontSize = 14.sp,
+        lineHeight = TextUnit.Unspecified,
+        fontWeight = FontWeight.Normal,
+    ),
     bodyMedium = TextStyle(
         fontSize = 14.sp,
         lineHeight = 20.sp,
@@ -65,6 +71,11 @@ private val CadeTypography = Typography(
         fontSize = 12.sp,
         lineHeight = 17.sp,
         fontWeight = FontWeight.Normal,
+    ),
+    labelLarge = TextStyle(
+        fontSize = 13.sp,
+        lineHeight = TextUnit.Unspecified,
+        fontWeight = FontWeight.SemiBold,
     ),
     labelMedium = TextStyle(
         fontSize = 12.sp,

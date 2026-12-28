@@ -49,6 +49,17 @@ class CadeApplication : Application() {
             )
         }
 
+        val alarmActiveChannel = NotificationChannel(
+            CHANNEL_ALARM_ACTIVE,
+            "Sirene Ativa (Tela Cheia)",
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = "Exibe a tela cheia e o botao de 1 toque para silenciar o alarme imediatamente."
+            setSound(null, null)
+            enableVibration(false)
+            lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+        }
+
         val billingChannel = NotificationChannel(
             CHANNEL_BILLING,
             "Assinatura e Renovacao",
@@ -67,6 +78,7 @@ class CadeApplication : Application() {
 
         manager.createNotificationChannel(trackingChannel)
         manager.createNotificationChannel(alertChannel)
+        manager.createNotificationChannel(alarmActiveChannel)
         manager.createNotificationChannel(billingChannel)
         manager.createNotificationChannel(sensorsChannel)
     }
@@ -83,6 +95,7 @@ class CadeApplication : Application() {
     companion object {
         const val CHANNEL_TRACKING = "cmc_tracking"
         const val CHANNEL_ALERTS = "cmc_alerts"
+        const val CHANNEL_ALARM_ACTIVE = "cmc_alarm_active"
         const val CHANNEL_BILLING = "cmc_billing"
         const val CHANNEL_SENSORS = "cmc_sensors"
         const val RENEWAL_WORK_NAME = "cmc_daily_renewal_check"

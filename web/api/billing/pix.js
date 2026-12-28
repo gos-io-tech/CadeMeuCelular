@@ -20,38 +20,78 @@ function getBaseUrl(req) {
   return `${proto}://${host}`;
 }
 
-async function activateUserPlan(db, admin, uid, planId, paymentRef) {
-  const plan = getPlanById(planId);
-  if (!plan) return null;
+/**
+ * Ativa o plano do usuario e marca o pagamento Pix como `approved` em uma unica transacao
+ * atomica no Firestore, impedindo duplicacao de credito caso `status` e `webhook` cheguem juntos.
+ */
+async function approvePixPaymentAtomically(db, admin, { paymentId, fallbackUid = "", fallbackPlanId = "" }) {
+  const payRef = db.collection("pix_payments").doc(String(paymentId));
+  return await db.runTransaction(async (tx) => {
+    const paySnap = await tx.get(payRef);
+    const payData = paySnap.exists ? paySnap.data() || {} : {};
+    if (payData.status === "approved") {
+      return {
+        alreadyApproved: true,
+        planId: String(payData.planId || fallbackPlanId || ""),
+        paidUntilMs: Number(payData.activatedPaidUntilMs || 0),
+      };
+    }
 
-  const userRef = db.collection("users").doc(uid);
-  const snap = await userRef.get();
-  const nowMs = Date.now();
-  const currentPaidMs = snap.exists && snap.data().paidUntil && typeof snap.data().paidUntil.toMillis === "function"
-    ? snap.data().paidUntil.toMillis()
-    : 0;
+    const uid = String(payData.uid || fallbackUid || "").trim();
+    const planId = String(payData.planId || fallbackPlanId || "").trim();
+    const plan = getPlanById(planId);
+    if (!uid || !plan) {
+      return { alreadyApproved: false, skipped: true, reason: "missing_uid_or_plan" };
+    }
 
-  const baseMs = Math.max(nowMs, currentPaidMs);
-  const newPaidUntilMs = baseMs + plan.durationHours * 60 * 60 * 1000;
+    const userRef = db.collection("users").doc(uid);
+    const userSnap = await tx.get(userRef);
+    const nowMs = Date.now();
+    const currentPaidMs =
+      userSnap.exists &&
+      userSnap.data()?.paidUntil &&
+      typeof userSnap.data().paidUntil.toMillis === "function"
+        ? userSnap.data().paidUntil.toMillis()
+        : 0;
 
-  await userRef.set(
-    {
-      subscriptionStatus: "active",
-      planType: plan.id,
-      maxAccounts: plan.maxAccounts,
-      paidUntil: admin.firestore.Timestamp.fromMillis(newPaidUntilMs),
-      lastPaymentId: String(paymentRef || ""),
-      lastPaymentProvider: "pix",
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-    },
-    { merge: true },
-  );
+    const baseMs = Math.max(nowMs, currentPaidMs);
+    const newPaidUntilMs = baseMs + plan.durationHours * 60 * 60 * 1000;
+    const nowServerTs = admin.firestore.FieldValue.serverTimestamp();
 
-  return {
-    planId: plan.id,
-    paidUntilMs: newPaidUntilMs,
-    validityLabel: plan.validityLabel,
-  };
+    tx.set(
+      userRef,
+      {
+        subscriptionStatus: "active",
+        planType: plan.id,
+        maxAccounts: plan.maxAccounts,
+        paidUntil: admin.firestore.Timestamp.fromMillis(newPaidUntilMs),
+        lastPaymentId: String(paymentId || ""),
+        lastPaymentProvider: "pix",
+        updatedAt: nowServerTs,
+      },
+      { merge: true },
+    );
+
+    tx.set(
+      payRef,
+      {
+        paymentId: String(paymentId),
+        uid,
+        planId: plan.id,
+        status: "approved",
+        activatedPaidUntilMs: newPaidUntilMs,
+        approvedAt: nowServerTs,
+      },
+      { merge: true },
+    );
+
+    return {
+      alreadyApproved: false,
+      planId: plan.id,
+      paidUntilMs: newPaidUntilMs,
+      validityLabel: plan.validityLabel,
+    };
+  });
 }
 
 async function handleCreate(req, res) {
@@ -76,13 +116,14 @@ async function handleCreate(req, res) {
   // Permite override de precos ou chave Pix via Firestore `config/app`
   const cfgSnap = await db.collection("config").doc("app").get().catch(() => null);
   const cfg = cfgSnap && cfgSnap.exists ? cfgSnap.data() || {} : {};
-  const amountBrl = Number(
+  const rawAmount = Number(
     plan.id === "pass_24h"
       ? cfg.pass24hPriceBrl ?? plan.priceBrl
       : plan.id === "family"
         ? cfg.familyPriceBrl ?? plan.priceBrl
         : cfg.annualPriceBrl ?? plan.priceBrl,
   );
+  const amountBrl = Number.isFinite(rawAmount) && rawAmount > 0 ? rawAmount : plan.priceBrl;
 
   const paymentId = `cmc_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`;
   const mpToken = getMpToken();
@@ -240,19 +281,16 @@ async function handleStatus(req, res) {
     const mpData = await mpResp.json().catch(() => ({}));
     const newStatus = String(mpData.status || payDoc.status || "pending");
     if (newStatus === "approved") {
-      const activation = await activateUserPlan(db, admin, payDoc.uid, payDoc.planId, paymentId);
-      await payRef.set(
-        {
-          status: "approved",
-          approvedAt: admin.firestore.FieldValue.serverTimestamp(),
-        },
-        { merge: true },
-      );
+      const activation = await approvePixPaymentAtomically(db, admin, {
+        paymentId,
+        fallbackUid: payDoc.uid,
+        fallbackPlanId: payDoc.planId,
+      });
       return sendJson(res, 200, {
         ok: true,
         paid: true,
         status: "approved",
-        planId: payDoc.planId,
+        planId: activation?.planId || payDoc.planId,
         paidUntilMs: activation?.paidUntilMs || 0,
       });
     }
@@ -285,37 +323,28 @@ async function handleWebhook(req, res) {
 
   const admin = getAdmin();
   const db = getDb();
-  const payRef = db.collection("pix_payments").doc(mpPaymentId);
-  const paySnap = await payRef.get();
-
-  let uid = "";
-  let planId = "";
-  if (paySnap.exists) {
-    const d = paySnap.data() || {};
-    if (d.status === "approved") return sendJson(res, 200, { ok: true, duplicate: true });
-    uid = String(d.uid || "");
-    planId = String(d.planId || "");
-  } else if (typeof mpData.external_reference === "string") {
+  let fallbackUid = "";
+  let fallbackPlanId = "";
+  if (typeof mpData.external_reference === "string") {
     const parts = mpData.external_reference.split("|");
-    uid = parts[0] || "";
-    planId = parts[1] || "";
+    fallbackUid = parts[0] || "";
+    fallbackPlanId = parts[1] || "";
   }
 
-  if (!uid || !planId) return sendJson(res, 200, { ok: true, ignored: "missing_ref" });
+  const activation = await approvePixPaymentAtomically(db, admin, {
+    paymentId: mpPaymentId,
+    fallbackUid,
+    fallbackPlanId,
+  });
 
-  await activateUserPlan(db, admin, uid, planId, mpPaymentId);
-  await payRef.set(
-    {
-      paymentId: mpPaymentId,
-      uid,
-      planId,
-      status: "approved",
-      approvedAt: admin.firestore.FieldValue.serverTimestamp(),
-    },
-    { merge: true },
-  );
+  if (activation.alreadyApproved) {
+    return sendJson(res, 200, { ok: true, duplicate: true });
+  }
+  if (activation.skipped) {
+    return sendJson(res, 200, { ok: true, ignored: activation.reason || "missing_ref" });
+  }
 
-  return sendJson(res, 200, { ok: true, activated: true, planId });
+  return sendJson(res, 200, { ok: true, activated: true, planId: activation.planId });
 }
 
 module.exports = async function handler(req, res) {
@@ -341,3 +370,5 @@ module.exports = async function handler(req, res) {
     return sendJson(res, 500, { error: err.message || "Erro interno na cobranca Pix." });
   }
 };
+
+module.exports.approvePixPaymentAtomically = approvePixPaymentAtomically;

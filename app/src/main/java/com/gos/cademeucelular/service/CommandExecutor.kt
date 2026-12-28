@@ -79,14 +79,21 @@ object CommandExecutor {
 
             val resultNote = when (command.type) {
                 RemoteCommandType.RING_ALARM -> {
-                    AlarmController.startAlarm(appContext)
                     val msg = command.payloadMessage.ifBlank {
-                        prefs.lostMessage.ifBlank { "ATENCAO: Este celular foi dado como perdido pelo proprietario." }
+                        prefs.lostMessage.ifBlank { "ATENÇÃO: Alarme remoto acionado! Toque em PARAR ALARME, aperte o volume ou vire o celular." }
                     }
                     val phone = command.payloadPhone.ifBlank { prefs.lostCallbackPhone }
                     prefs.lostMessage = msg
                     prefs.lostCallbackPhone = phone
-                    showLostFullScreenAlert(appContext, msg, phone, alarmActive = true)
+                    AlarmController.startAlarm(
+                        context = appContext,
+                        flashTorch = true,
+                        requirePinToStop = false,
+                        alertTitle = "SIRENE REMOTA — CadêMeuCelular",
+                        alertMessage = msg,
+                        callbackPhone = phone,
+                        launchFullScreenUi = true,
+                    )
                     repository.syncDeviceRecord(
                         uid = uid,
                         snapshot = snapshot,

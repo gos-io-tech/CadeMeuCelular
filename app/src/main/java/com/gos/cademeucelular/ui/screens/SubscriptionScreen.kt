@@ -146,13 +146,13 @@ fun SubscriptionScreen(
                     Icon(Icons.Default.Shield, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(18.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Teste Grátis (${cfg.trialDays} dias) — Apenas Encontrar Celular",
+                            text = "Teste Grátis (${cfg.trialDays} dias) — Encontrar Celular + Botão SOS",
                             color = CyanAccent,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = "Painel Web, Sirene máxima no silencioso, GPS, Modo Perdido, SMS Offline, WhatsApp Local, Palmas, Modo Não Mexa e Cofre B.O./IMEI.",
+                            text = "Botão do Pânico SOS (ligação + WhatsApp/SMS + GPS), Painel Web, Sirene máxima, GPS, Modo Perdido, SMS Offline, WhatsApp Local, Palmas, Modo Não Mexa e Cofre B.O./IMEI.",
                             color = TextSecondary,
                             fontSize = 12.sp,
                             lineHeight = 16.sp,
@@ -222,6 +222,12 @@ fun SubscriptionScreen(
                     }
 
                     if (charge.qrCode.isNotBlank()) {
+                        Text(
+                            text = "Como pagar em 3 passos simples:\n1. Toque no botão verde abaixo para copiar o código.\n2. Abra o app do seu banco → Pix → Pix Copia e Cola → Pagar.\n3. Volte aqui e toque em \"Já paguei\" para liberar na hora.",
+                            color = TextPrimary,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                        )
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = BgCardElevated,

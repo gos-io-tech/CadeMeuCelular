@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -18,11 +19,13 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Badge
@@ -72,6 +76,7 @@ import com.gos.cademeucelular.data.ImeiHelper
 import com.gos.cademeucelular.data.SmsCleanerEngine
 import com.gos.cademeucelular.data.SosEmergencyEngine
 import com.gos.cademeucelular.data.StorageCleanerEngine
+import com.gos.cademeucelular.service.AlarmController
 import com.gos.cademeucelular.service.ApkUpdateManager
 import com.gos.cademeucelular.service.CadeDeviceAdminReceiver
 import com.gos.cademeucelular.ui.components.CadeBrandIcon
@@ -129,6 +134,14 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshPermissions()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (AlarmController.handlePhysicalKey(this, keyCode)) {
+            viewModel.showStatusMessage("Alarme silenciado pela tecla física.")
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
     }
 }
 
@@ -539,6 +552,59 @@ private fun CadeAppShell(
                 .padding(innerPadding),
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
+                val alarmPinLocked by AlarmController.isPinRequiredToStop.collectAsState()
+                if (state.isAlarmRinging) {
+                    Surface(
+                        color = CrimsonAlert,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                if (alarmPinLocked) {
+                                    viewModel.showStatusMessage("Digite seu PIN secreto na tela de alerta para desarmar o Modo Não Mexa.")
+                                } else {
+                                    AlarmController.stopAlarm(activity)
+                                    viewModel.showStatusMessage("Alarme silenciado!")
+                                }
+                            },
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.NotificationsOff,
+                                contentDescription = "Parar alarme",
+                                tint = Color.White,
+                                modifier = Modifier.size(30.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (alarmPinLocked) {
+                                        "ALARME ANTIFURTO ATIVO"
+                                    } else {
+                                        "TOQUE AQUI PARA PARAR O ALARME"
+                                    },
+                                    color = Color.White,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Black,
+                                )
+                                Text(
+                                    text = if (alarmPinLocked) {
+                                        "Modo Não Mexa protegido por PIN — desarme na tela de alerta"
+                                    } else {
+                                        "Ou aperte Volume / Ligar, ou vire o celular de tela para baixo"
+                                    },
+                                    color = Color.White.copy(alpha = 0.92f),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                    }
+                }
                 when (selectedTab) {
                 0 -> DashboardScreen(
                     state = state,

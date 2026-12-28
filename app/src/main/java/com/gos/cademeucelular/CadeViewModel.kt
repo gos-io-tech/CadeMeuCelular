@@ -839,10 +839,19 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (AlarmController.isRinging.value) {
             AlarmController.stopAlarm(appContext)
-            _uiState.update { it.copy(statusMessage = "Sirene de teste silenciada.") }
+            _uiState.update { it.copy(statusMessage = "Sirene silenciada.") }
         } else {
-            AlarmController.startAlarm(appContext, flashTorch = true)
-            _uiState.update { it.copy(statusMessage = "Sirene + lanterna ativas no volume maximo (toque novamente para parar).") }
+            AlarmController.startAlarm(
+                context = appContext,
+                flashTorch = true,
+                requirePinToStop = false,
+                alertTitle = "Sirene de Teste — CadêMeuCelular",
+                alertMessage = "Toque em PARAR ALARME, aperte qualquer botão de volume ou vire o celular para silenciar.",
+                launchFullScreenUi = false,
+            )
+            _uiState.update {
+                it.copy(statusMessage = "Sirene ativa! Para parar: toque no banner vermelho, aperte Volume ou vire o celular.")
+            }
         }
     }
 
@@ -1077,7 +1086,14 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
             // 3) Sirene opcional (por padrao silencioso para discricao em situacoes inseguras)
             var sirenActivated = false
             if (config.playSiren) {
-                AlarmController.startAlarm(appContext, flashTorch = true)
+                AlarmController.startAlarm(
+                    context = appContext,
+                    flashTorch = true,
+                    requirePinToStop = false,
+                    alertTitle = "ALARME SOS ATIVO",
+                    alertMessage = "Pedido de ajuda SOS disparado. Toque em PARAR ALARME, aperte Volume ou vire o celular para silenciar.",
+                    launchFullScreenUi = false,
+                )
                 sirenActivated = true
             }
 

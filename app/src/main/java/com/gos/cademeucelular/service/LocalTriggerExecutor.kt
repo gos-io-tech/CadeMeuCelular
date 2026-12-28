@@ -41,14 +41,21 @@ object LocalTriggerExecutor {
 
         val reply = when (parsed.type) {
             RemoteCommandType.RING_ALARM -> {
-                AlarmController.startAlarm(appContext, flashTorch = true)
                 val msg = parsed.payloadMessage.ifBlank {
                     prefs.lostMessage.ifBlank {
-                        "ATENCAO: Alarme acionado via $sourceChannel pelo proprietario."
+                        "Alarme acionado via $sourceChannel! Toque em PARAR ALARME, aperte o volume ou vire o celular."
                     }
                 }
                 prefs.lostMessage = msg
-                launchLostScreen(appContext, msg, prefs.lostCallbackPhone, alarmActive = true)
+                AlarmController.startAlarm(
+                    context = appContext,
+                    flashTorch = true,
+                    requirePinToStop = false,
+                    alertTitle = "ALARME ACIONADO ($sourceChannel)",
+                    alertMessage = msg,
+                    callbackPhone = prefs.lostCallbackPhone,
+                    launchFullScreenUi = true,
+                )
                 syncBestEffort(
                     appContext = appContext,
                     repository = repository,
@@ -105,8 +112,15 @@ object LocalTriggerExecutor {
                 prefs.isLostModeActive = true
                 prefs.lostMessage = msg
                 LostModeTrackingService.start(appContext)
-                AlarmController.startAlarm(appContext, flashTorch = true)
-                launchLostScreen(appContext, msg, prefs.lostCallbackPhone, alarmActive = true)
+                AlarmController.startAlarm(
+                    context = appContext,
+                    flashTorch = true,
+                    requirePinToStop = false,
+                    alertTitle = "MODO PERDIDO ATIVO ($sourceChannel)",
+                    alertMessage = msg,
+                    callbackPhone = prefs.lostCallbackPhone,
+                    launchFullScreenUi = true,
+                )
 
                 val loc = LocationReporter.fetchCurrentLocation(appContext)
                 val mapPart = if (loc != null) {

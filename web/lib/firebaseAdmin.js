@@ -66,9 +66,15 @@ async function sendHighPriorityCommandPush(fcmToken, dataPayload) {
   }
 }
 
+function getAuth() {
+  return getFirebaseAdmin().auth();
+}
+
 module.exports = {
   getFirebaseAdmin,
+  getAdmin: getFirebaseAdmin,
   getDb,
+  getAuth,
   verifyFirebaseIdToken,
   sendHighPriorityCommandPush,
 };

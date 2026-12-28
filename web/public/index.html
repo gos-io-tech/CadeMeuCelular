@@ -292,6 +292,10 @@
           <button class="btn btn-ghost" data-cmd="LOCK_NOW">🔒 Bloquear Tela Agora</button>
         </div>
 
+        <div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(16,185,129,.10);border:1px solid rgba(16,185,129,.3);font-size:12px;color:var(--text);line-height:1.45;">
+          💡 <strong>Achou o celular tocando?</strong> No próprio aparelho basta tocar no botão gigante <strong>PARAR ALARME</strong>, apertar qualquer botão lateral (<strong>Volume</strong> ou <strong>Ligar</strong>) ou <strong>virar o celular de tela para baixo</strong>.
+        </div>
+
         <div style="margin-top:14px;">
           <small style="color:var(--muted);font-weight:700;">Ultimos comandos enviados</small>
           <div id="commandsList" style="font-size:12px;color:var(--muted);margin-top:4px;">Nenhum comando enviado ainda.</div>
@@ -396,7 +400,7 @@
       <input id="helpSearch" type="search" aria-label="Buscar funcionalidade" placeholder="Buscar recurso (ex: palmas, SMS, lixeira, realinhar, IMEI, golpe, Pix...)" style="margin-bottom:0;" />
 
       <div id="helpChips" class="help-chips">
-        <button type="button" class="help-chip active" data-cat="all">Tudo (15)</button>
+        <button type="button" class="help-chip active" data-cat="all">Tudo (16)</button>
         <button type="button" class="help-chip" data-cat="protection">Proteção</button>
         <button type="button" class="help-chip" data-cat="triggers">Gatilhos &amp; B.O.</button>
         <button type="button" class="help-chip" data-cat="cleaner">Limpeza PRO</button>
@@ -882,26 +886,28 @@
         cat: "protection",
         badge: "Teste + Todos",
         pillClass: "pill-ok",
-        title: "4. Sirene Máxima + Lanterna (Fura Silencioso)",
-        summary: "Dispara alarme no volume máximo e pisca o flash da câmera mesmo com o celular no modo silencioso ou Não Perturbe.",
-        where: "App → aba Proteção → \"Testar Sirene\", Painel Web, SMS Offline ou WhatsApp.",
+        title: "4. Sirene Máxima + Lanterna (e Como Parar Fácil)",
+        summary: "Dispara alarme no volume máximo e pisca o flash mesmo no silencioso — e você silencia em 1 segundo por botão gigante, tecla lateral ou virando o celular.",
+        where: "App → aba Proteção → \"Tocar Sirene\", Painel Web, SMS Offline, WhatsApp ou Palmas.",
         steps: [
           "No app, ative o reforço \"Furar Modo Não Perturbe (DND)\" no Checklist de Blindagem.",
           "Dispare pelo botão \"Tocar Sirene Máxima\" no Painel Web, via SMS (CadeMeuCelular_bip_PIN), WhatsApp ou palmas.",
-          "Silencie clicando em \"Parar Sirene\" no app/site ou enviando o comando parar."
+          "Para PARAR O ALARME facilmente no aparelho: toque no botão gigante \"PARAR ALARME AGORA\" (na tela cheia, notificação ou banner vermelho no topo do app), aperte qualquer tecla física (Volume + / - ou Ligar) ou vire o celular de tela para baixo.",
+          "Obs.: apenas no Modo Não Mexa antifurto (com PIN cadastrado) continua exigindo o PIN secreto."
         ]
       },
       {
         cat: "protection",
         badge: "Teste + Todos",
         pillClass: "pill-ok",
-        title: "5. Encontrar por Palmas (2 Palmas)",
-        summary: "Bata 2 palmas em casa e o aparelho toca e pisca a lanterna para você achar embaixo de almofadas ou móveis.",
+        title: "5. Encontrar por Palmas (2 Palmas Inteligente)",
+        summary: "Bata 2 palmas em casa e o aparelho toca e pisca — com carência inteligente (tela apagada + 60s parado) que evita falsos disparos ao apoiar na mesa.",
         where: "App → aba Proteção → cartão \"Encontrar por Palmas\".",
         steps: [
           "Ative a chave de \"Encontrar por Palmas\" e autorize o microfone.",
-          "Toque no cartão para ajustar a sensibilidade, habilitar o flash e marcar \"Somente no Wi-Fi\" para poupar bateria fora de casa.",
-          "Bata 2 palmas firmes quando quiser encontrar o celular por perto."
+          "O detector só arma após a tela apagar e o celular ficar imóvel pelo tempo configurado (padrão: 60s; ajustável para 0s, 30s, 60s ou 2 min), ignorando barulhos ao pousar o aparelho no balcão.",
+          "Toque no cartão para ajustar sensibilidade (Baixa, Média ou Alta), flash e \"Só no Wi-Fi\".",
+          "Quando tocar, silencie em 1 segundo pelo botão na tela, apertando o Volume ou virando o celular."
         ]
       },
       {
@@ -913,8 +919,8 @@
         where: "App → aba Proteção → cartão \"Modo Não Mexa\".",
         steps: [
           "Ative \"Alerta ao desconectar carregador\" ao carregar o celular em locais públicos.",
-          "Ative \"Alerta de movimento\" ao deixar o telefone sobre mesas ou balcões.",
-          "Para desligar o alarme, desbloqueie o aparelho e toque em \"Desarmar\" na notificação ou no app."
+          "Ative \"Alerta de movimento\" ao deixar o telefone sobre mesas ou balcões (há 4 segundos de carência).",
+          "Com PIN cadastrado na aba Gatilhos, exige o PIN na tela para silenciar e impedir desligamento por terceiros."
         ]
       },
       {
@@ -922,12 +928,13 @@
         badge: "Sem Bot / Offline",
         pillClass: "pill-info",
         title: "7. Gatilhos Diretos: SMS Offline & WhatsApp Pessoal",
-        summary: "Comande seu celular mesmo sem internet (SMS) ou por mensagem direto no seu próprio WhatsApp usando seu PIN secreto.",
+        summary: "Comande seu celular sem internet (SMS) ou no próprio WhatsApp — com frases reais visíveis, cópia automática por e-mail e envio rápido para um contato.",
         where: "App → aba Gatilhos → seção \"Gatilhos Diretos (SMS Offline & WhatsApp)\".",
         steps: [
-          "Cadastre um PIN secreto (4 a 8 dígitos) e ligue SMS Offline e/ou WhatsApp Pessoal.",
-          "Para WhatsApp Pessoal, autorize o \"Acesso a Notificações\" do Android quando solicitado.",
-          "Peça a qualquer amigo enviar (aceita também o prefixo curto CMC_): CadeMeuCelular_bip_PIN (sirene), CadeMeuCelular_gps_PIN (mapa), CadeMeuCelular_perdido_PIN (modo perdido), CadeMeuCelular_bloquear_PIN (travar tela), CadeMeuCelular_msg_PIN texto (mensagem na tela), CadeMeuCelular_parar_PIN ou CadeMeuCelular_achei_PIN."
+          "Cadastre um PIN (4 a 8 dígitos), ligue SMS Offline e/ou WhatsApp Pessoal (libere \"Acesso a Notificações\" para o WhatsApp) e toque em Salvar.",
+          "Confira o selo verde \"PIN SALVO\" e \"ATIVO\" na frase (ex.: CadeMeuCelular_bip_2203) — se aparecer amarelo \"NÃO SALVO\", toque em Salvar abaixo para ativar.",
+          "Ao salvar, o app envia uma cópia das frases para seu e-mail e permite enviar os comandos prontos via WhatsApp ou SMS para qualquer número de confiança.",
+          "Comandos (aceita também prefixo curto CMC_): _bip_PIN (sirene), _gps_PIN (mapa), _perdido_PIN, _bloquear_PIN, _msg_PIN texto, _parar_PIN e _achei_PIN."
         ]
       },
       {
@@ -1023,12 +1030,13 @@
         cat: "web",
         badge: "Pix Direto",
         pillClass: "pill-ok",
-        title: "15. Teste Grátis, Planos Pix & Central de Suporte",
-        summary: "7 dias grátis no Encontrar Celular; depois escolha Ação Única 24h (R$ 20), Individual (R$ 50/ano) ou Familiar 3 contas (R$ 70/ano) sem renovação automática.",
-        where: "App → aba Planos (ou selo do plano no topo) e Central de Suporte em /suporte.",
+        title: "15. Teste Grátis, Planos Pix (3 Passos), Download & Suporte",
+        summary: "7 dias grátis (Encontrar Celular + Botão SOS); depois escolha Ação Única 24h (R$ 20), Individual (R$ 50/ano) ou Familiar 3 contas (R$ 70/ano) sem renovação automática.",
+        where: "App → aba Planos • Download sempre atualizado em /baixar • Suporte em /suporte.",
         steps: [
-          "Escolha o plano na aba Planos do app e gere o Pix (QR Code ou Copia e Cola).",
-          "Após pagar no app do seu banco, a licença PRO é liberada automaticamente.",
+          "1) Escolha o plano na aba Planos do app e toque em \"Copiar Pix Copia e Cola\".",
+          "2) Pague no app do seu banco (Pix Copia e Cola) e 3) Volte ao app e toque em \"Já paguei\" para liberar na hora.",
+          "Para baixar ou indicar sempre a última versão do app Android, use o link permanente https://cademeucelular.vercel.app/baixar.",
           "Para atendimento humano com protocolo, abra a Central de Suporte pelo botão abaixo ou em /suporte."
         ]
       }

@@ -162,6 +162,14 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".service.AlarmStopReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.gos.cademeucelular.action.STOP_ALARM_NOW" />
+            </intent-filter>
+        </receiver>
+
         <!-- Componentes exigidos pelo Android ROLE_SMS para exclusao direta de SMS spam/OTP -->
         <receiver
             android:name=".service.SmsDeliverReceiver"

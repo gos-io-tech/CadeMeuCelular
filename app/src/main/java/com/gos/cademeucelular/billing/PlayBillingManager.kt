@@ -45,7 +45,7 @@ class PlayBillingManager(
 
     private val detailsCache = ConcurrentHashMap<String, ProductDetails>()
     private val inFlightTokens: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
-    private var productIds: List<String> = listOf("cmc_annual_4990", "cmc_family_8990")
+    private var productIds: List<String> = listOf("cmc_annual_5000", "cmc_family_7000")
 
     private val purchasesUpdatedListener = PurchasesUpdatedListener { result, purchases ->
         when (result.responseCode) {

@@ -3,6 +3,7 @@ package com.gos.cademeucelular.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +39,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -58,6 +60,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gos.cademeucelular.CadeUiState
@@ -239,7 +242,7 @@ fun VaultScreen(
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Text(
-                                    text = if (state.permissions.hasSms) "Permissao de SMS liberada" else "Permissao de SMS pendente",
+                                    text = if (state.permissions.hasSms) "Permissão de SMS liberada" else "Permissão de SMS pendente",
                                     color = if (state.permissions.hasSms) EmeraldPrimary else AmberWarn,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
@@ -269,12 +272,13 @@ fun VaultScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("WhatsApp Pessoal (notificacoes)", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text("WhatsApp Pessoal (notificações)", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    text = "Le apenas notificacoes com prefixo CadeMeuCelular_ ou CMC_ no WhatsApp.",
+                                    text = "Lê apenas notificações com prefixo CadeMeuCelular_ ou CMC_ no WhatsApp.",
                                     color = TextSecondary,
                                     fontSize = 11.sp,
+                                    lineHeight = 15.sp,
                                 )
                             }
                             Switch(
@@ -359,7 +363,7 @@ fun VaultScreen(
 
                         if (!state.permissions.hasNotificationAccess) {
                             Text(
-                                text = "Dica Android 13+: se o switch aparecer bloqueado em cinza ao instalar via APK, abra Info do App -> menu ⋮ (canto superior direito) -> Permitir configuracoes restritas.",
+                                text = "Dica Android 13+: se a chave aparecer bloqueada em cinza ao instalar via APK, abra Info do App → menu ⋮ (canto superior direito) → Permitir configurações restritas.",
                                 color = TextSecondary,
                                 fontSize = 11.sp,
                                 lineHeight = 15.sp,
@@ -371,32 +375,141 @@ fun VaultScreen(
                             ) {
                                 Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.size(6.dp))
-                                Text("Abrir Info do App (Configuracoes Restritas)", fontSize = 12.sp)
+                                Text("Abrir Info do App (Configurações Restritas)", fontSize = 12.sp)
                             }
                         }
                     }
                 }
 
-                // PIN visivel (sem mascara) para facilitar conferir e enviar a frase real
-                OutlinedTextField(
-                    value = localPin,
-                    onValueChange = { input -> localPin = input.filter { it.isDigit() }.take(8) },
-                    label = {
-                        Text(
-                            if (state.directTriggers.hasLocalTriggerPin) {
-                                "Seu PIN de comando (4 a 8 dígitos)"
-                            } else {
-                                "Defina um PIN (4 a 8 dígitos)"
-                            },
-                        )
-                    },
-                    placeholder = { Text("Ex: 2203") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                // Estado claro do PIN: salvo e ativo vs editado (nao salvo) vs pendente
+                val savedPin = state.directTriggers.savedLocalPin
+                val typedPin = localPin.trim()
+                val hasSavedPin = state.directTriggers.hasLocalTriggerPin
+                val isPinEdited = typedPin.isNotEmpty() && typedPin != savedPin
+                val isPinSavedAndActive = hasSavedPin && !isPinEdited
+                val hasPendingTriggerChanges = isPinEdited ||
+                    smsEnabled != state.directTriggers.smsTriggerEnabled ||
+                    waLocalEnabled != state.directTriggers.whatsappLocalTriggerEnabled ||
+                    emailTriggersOnSave != state.directTriggers.emailDirectTriggersOnSave ||
+                    backupPhone.trim() != state.directTriggers.triggerBackupRecipientPhone.trim()
 
-                val displayPin = localPin.trim().ifBlank { state.directTriggers.savedLocalPin }.ifBlank { "SEUPIN" }
+                val pinAccent = if (isPinSavedAndActive) EmeraldPrimary else AmberWarn
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = BgCardElevated,
+                    border = BorderStroke(1.dp, pinAccent.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "PIN de Comando",
+                                color = TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = pinAccent.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, pinAccent.copy(alpha = 0.65f)),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPinSavedAndActive) Icons.Default.CheckCircle else Icons.Default.Warning,
+                                        contentDescription = null,
+                                        tint = pinAccent,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = when {
+                                            isPinSavedAndActive -> "PIN SALVO"
+                                            isPinEdited -> "NÃO SALVO"
+                                            else -> "PENDENTE"
+                                        },
+                                        color = pinAccent,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                }
+                            }
+                        }
+
+                        // PIN visivel (sem mascara) para facilitar conferir e enviar a frase real
+                        OutlinedTextField(
+                            value = localPin,
+                            onValueChange = { input -> localPin = input.filter { it.isDigit() }.take(8) },
+                            label = {
+                                Text(
+                                    if (isPinSavedAndActive) {
+                                        "Seu PIN salvo (4 a 8 dígitos)"
+                                    } else {
+                                        "Defina um PIN (4 a 8 dígitos)"
+                                    },
+                                )
+                            },
+                            placeholder = { Text("Ex: 2203") },
+                            singleLine = true,
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = if (isPinSavedAndActive) Icons.Default.CheckCircle else Icons.Default.Warning,
+                                    contentDescription = if (isPinSavedAndActive) "PIN salvo" else "PIN pendente",
+                                    tint = pinAccent,
+                                )
+                            },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = pinAccent,
+                                unfocusedBorderColor = pinAccent.copy(alpha = 0.65f),
+                                focusedLabelColor = pinAccent,
+                            ),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (isPinSavedAndActive) Icons.Default.CheckCircle else Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = pinAccent,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = when {
+                                    isPinSavedAndActive && savedPin.isNotBlank() ->
+                                        "PIN $savedPin já está salvo e ativo neste aparelho. Para trocar, digite outro número e salve abaixo."
+                                    isPinSavedAndActive ->
+                                        "PIN já está salvo e ativo neste aparelho. Para trocar, digite outro número e salve abaixo."
+                                    isPinEdited && typedPin.length < 4 ->
+                                        "Digite entre 4 e 8 números e toque em Salvar abaixo para ativar."
+                                    isPinEdited ->
+                                        "Alteração pendente: toque em 'Salvar Novo PIN e Gatilhos' abaixo para ativar o PIN $typedPin."
+                                    else ->
+                                        "Nenhum PIN salvo ainda. Digite de 4 a 8 números e toque em Salvar abaixo."
+                                },
+                                color = pinAccent,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+
+                val displayPin = typedPin.ifBlank { savedPin }.ifBlank { "SEUPIN" }
                 val hasVisibleRealPin = displayPin != "SEUPIN"
                 val bipPhrase = "CadeMeuCelular_bip_$displayPin"
                 val gpsPhrase = "CadeMeuCelular_gps_$displayPin"
@@ -407,26 +520,51 @@ fun VaultScreen(
                 val msgPhrase = "CadeMeuCelular_msg_$displayPin"
 
                 // Card em destaque com a frase REAL de disparo do bip
+                val phraseCardAccent = if (isPinSavedAndActive) EmeraldPrimary else AmberWarn
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = EmeraldPrimary.copy(alpha = 0.12f),
-                    border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.45f)),
+                    color = phraseCardAccent.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, phraseCardAccent.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
                         modifier = Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = if (hasVisibleRealPin) {
-                                "Frase real para fazer este celular tocar (WhatsApp ou SMS):"
-                            } else {
-                                "Digite seu PIN acima para ver a frase real de disparo:"
-                            },
-                            color = EmeraldPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = when {
+                                    isPinSavedAndActive -> "Frase ativa para tocar este celular:"
+                                    hasVisibleRealPin -> "Prévia da frase (falta salvar abaixo):"
+                                    else -> "Digite seu PIN acima para ver a frase:"
+                                },
+                                color = phraseCardAccent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = phraseCardAccent.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, phraseCardAccent.copy(alpha = 0.65f)),
+                            ) {
+                                Text(
+                                    text = when {
+                                        isPinSavedAndActive -> "ATIVO"
+                                        isPinEdited -> "NÃO SALVO"
+                                        else -> "PENDENTE"
+                                    },
+                                    color = phraseCardAccent,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = BgCard,
@@ -452,11 +590,21 @@ fun VaultScreen(
                                     onNotify("Frase '$bipPhrase' copiada!")
                                 },
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp),
                             ) {
                                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.size(4.dp))
-                                Text("Copiar frase", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.size(6.dp))
+                                Text(
+                                    text = "Copiar frase",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                             OutlinedButton(
                                 onClick = {
@@ -470,15 +618,29 @@ fun VaultScreen(
                                     onShareEmergencyKit(guideText)
                                 },
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp),
                             ) {
                                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.size(4.dp))
-                                Text("Enviar familiar", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.size(6.dp))
+                                Text(
+                                    text = "Compartilhar",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                         Text(
-                            text = "Como testar no WhatsApp: salve abaixo, saia do WhatsApp (ou bloqueie a tela) e peça para OUTRO número enviar '$bipPhrase'. Mensagens enviadas para você mesmo ou com o chat aberto não geram notificação.",
+                            text = if (isPinSavedAndActive && !hasPendingTriggerChanges) {
+                                "Pronto para testar! Saia do WhatsApp (ou bloqueie a tela) e peça para OUTRO número enviar '$bipPhrase'. Mensagens para você mesmo ou com o chat aberto não geram notificação."
+                            } else {
+                                "Salve abaixo para ativar! Depois, saia do WhatsApp (ou bloqueie a tela) e peça para OUTRO número enviar '$bipPhrase'. Mensagens para você mesmo ou com o chat aberto não geram notificação."
+                            },
                             color = TextSecondary,
                             fontSize = 11.sp,
                             lineHeight = 15.sp,
@@ -618,6 +780,7 @@ fun VaultScreen(
                     }
                 }
 
+                val needsSave = hasPendingTriggerChanges || !hasSavedPin
                 Button(
                     onClick = {
                         onSaveDirectTriggers(
@@ -630,17 +793,29 @@ fun VaultScreen(
                     },
                     enabled = !state.isBusy,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = EmeraldPrimary,
-                        contentColor = Color(0xFF042F2E),
+                        containerColor = if (needsSave) EmeraldPrimary else EmeraldPrimary.copy(alpha = 0.16f),
+                        contentColor = if (needsSave) Color(0xFF042F2E) else EmeraldPrimary,
                     ),
+                    border = if (needsSave) null else BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.65f)),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp),
                 ) {
-                    Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(
+                        imageVector = if (needsSave) Icons.Default.Save else Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
                     Spacer(Modifier.size(8.dp))
-                    Text("Salvar Gatilhos Diretos", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = when {
+                            isPinEdited -> "Salvar Novo PIN e Gatilhos"
+                            needsSave -> "Salvar Gatilhos Diretos"
+                            else -> "PIN e Gatilhos Salvos"
+                        },
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
         }

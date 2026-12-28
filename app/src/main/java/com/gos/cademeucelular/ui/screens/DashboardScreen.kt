@@ -556,16 +556,16 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     QuickActionTile(
-                        title = "Painel Web",
-                        subtitle = "Rastrear no navegador",
+                        title = "Abrir no Site",
+                        subtitle = "Rastrear em outro PC/celular",
                         icon = Icons.Default.OpenInBrowser,
                         accent = EmeraldPrimary,
                         onClick = onOpenWebPanel,
                         modifier = Modifier.weight(1f),
                     )
                     QuickActionTile(
-                        title = if (state.isBusy) "Sincronizando..." else "Sincronizar GPS",
-                        subtitle = "Atualizar posição",
+                        title = if (state.isBusy) "Atualizando..." else "Atualizar Local",
+                        subtitle = "Salvar posição agora",
                         icon = Icons.Default.Refresh,
                         accent = CyanAccent,
                         enabled = !state.isBusy,
@@ -578,8 +578,8 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     QuickActionTile(
-                        title = if (state.isAlarmRinging) "Parar Sirene" else "Testar Sirene",
-                        subtitle = if (state.isAlarmRinging) "Tocando no máximo!" else "Volume máx. + flash",
+                        title = if (state.isAlarmRinging) "PARAR SIRENE" else "Tocar Sirene",
+                        subtitle = if (state.isAlarmRinging) "Toque, aperte Vol. ou vire" else "Testar som máx. + flash",
                         icon = Icons.Default.VolumeUp,
                         accent = if (state.isAlarmRinging) CrimsonAlert else AmberWarn,
                         highlighted = state.isAlarmRinging,
@@ -596,6 +596,13 @@ fun DashboardScreen(
                         modifier = Modifier.weight(1f),
                     )
                 }
+                Text(
+                    text = "💡 Para desligar o alarme fácil: toque no banner vermelho, aperte qualquer botão de Volume/Ligar ou vire o celular de tela para baixo.",
+                    color = TextSecondary,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
             }
         }
 
@@ -646,8 +653,9 @@ fun DashboardScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            val carrierLabel = state.device?.carrierName?.ifBlank { state.snapshot?.carrierName }.orEmpty()
                             Text(
-                                text = "ID: ${state.device?.deviceId ?: state.snapshot?.deviceId ?: "-"}",
+                                text = if (carrierLabel.isNotBlank()) "Aparelho conectado • $carrierLabel" else "Aparelho conectado e pronto",
                                 color = TextSecondary,
                                 fontSize = 11.sp,
                                 maxLines = 1,
@@ -736,7 +744,7 @@ fun DashboardScreen(
                                 fontSize = 14.sp,
                             )
                             Text(
-                                text = "No teste grátis apenas Encontrar Celular está liberado.",
+                                text = "No teste grátis, Encontrar Celular e Botão SOS estão liberados.",
                                 color = ProGold,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,

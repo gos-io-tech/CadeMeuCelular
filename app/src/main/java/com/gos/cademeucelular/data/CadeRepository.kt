@@ -169,8 +169,9 @@ class CadeRepository {
         val idToken = auth.currentUser?.getIdToken(false)?.await()?.token
             ?: error("Sessao expirada.")
         val base = webPanelUrl.trim().trimEnd('/').ifBlank { "https://cademeucelular.vercel.app" }
+        val encodedId = android.net.Uri.encode(paymentId.trim())
         val req = Request.Builder()
-            .url("$base/api/billing/pix?action=status&paymentId=${paymentId.trim()}")
+            .url("$base/api/billing/pix?action=status&paymentId=$encodedId")
             .addHeader("Authorization", "Bearer $idToken")
             .get()
             .build()

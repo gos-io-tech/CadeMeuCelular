@@ -501,6 +501,62 @@ test("releaseResolver prioritizes Firestore, prevents self-redirect loops, and f
   assert.equal(extractApkFromGithubRelease({ assets: [] }), null);
 });
 
+const firebaseAdminLib = require("../lib/firebaseAdmin");
+const pixHandler = require("../api/billing/pix");
+
+test("firebaseAdmin exports getAdmin/getAuth and approvePixPaymentAtomically is idempotent", async () => {
+  assert.equal(typeof firebaseAdminLib.getFirebaseAdmin, "function");
+  assert.equal(typeof firebaseAdminLib.getAdmin, "function");
+  assert.equal(typeof firebaseAdminLib.getAuth, "function");
+  assert.equal(typeof firebaseAdminLib.getDb, "function");
+  assert.equal(typeof firebaseAdminLib.verifyFirebaseIdToken, "function");
+
+  // Fake in-memory Firestore transactional store
+  const store = new Map();
+  store.set("pix_payments/mp_999", {
+    paymentId: "mp_999",
+    uid: "user_1",
+    planId: "individual",
+    status: "pending",
+  });
+  store.set("users/user_1", { subscriptionStatus: "trial" });
+
+  const makeRef = (key) => ({ key });
+  const fakeDb = {
+    collection: (col) => ({ doc: (id) => makeRef(`${col}/${id}`) }),
+    runTransaction: async (fn) => {
+      const tx = {
+        get: async (ref) => ({
+          exists: store.has(ref.key),
+          data: () => store.get(ref.key),
+        }),
+        set: (ref, data, opts) => {
+          const prev = opts?.merge && store.has(ref.key) ? store.get(ref.key) : {};
+          store.set(ref.key, { ...prev, ...data });
+        },
+      };
+      return await fn(tx);
+    },
+  };
+  const fakeAdmin = {
+    firestore: {
+      FieldValue: { serverTimestamp: () => "SERVER_TS" },
+      Timestamp: { fromMillis: (ms) => ({ toMillis: () => ms }) },
+    },
+  };
+
+  const first = await pixHandler.approvePixPaymentAtomically(fakeDb, fakeAdmin, { paymentId: "mp_999" });
+  assert.equal(first.alreadyApproved, false);
+  assert.equal(first.planId, "individual");
+  assert.ok(first.paidUntilMs > Date.now());
+
+  const second = await pixHandler.approvePixPaymentAtomically(fakeDb, fakeAdmin, { paymentId: "mp_999" });
+  assert.equal(second.alreadyApproved, true);
+  assert.equal(second.paidUntilMs, first.paidUntilMs);
+  assert.equal(store.get("users/user_1").paidUntil.toMillis(), first.paidUntilMs);
+});
+
+
 
 
 

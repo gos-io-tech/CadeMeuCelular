@@ -32,7 +32,6 @@ import com.gos.cademeucelular.R
 import com.gos.cademeucelular.data.CadePreferences
 import com.gos.cademeucelular.data.ClapGuardPolicy
 import com.gos.cademeucelular.data.ClapPatternDetector
-import com.gos.cademeucelular.ui.LostAlertActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -366,14 +365,15 @@ class ClapDetectorService : Service(), SensorEventListener {
     }
 
     private fun triggerClapAlarm(prefs: CadePreferences) {
-        AlarmController.startAlarm(applicationContext, flashTorch = prefs.clapFlashlightEnabled)
-        val alertIntent = LostAlertActivity.createIntent(
+        AlarmController.startAlarm(
             context = applicationContext,
-            message = "Palmas detectadas! Estou aqui — toque em Silenciar Alarme para parar.",
+            flashTorch = prefs.clapFlashlightEnabled,
+            requirePinToStop = false,
+            alertTitle = "ESTOU AQUI! (Palmas detectadas)",
+            alertMessage = "Toque em PARAR ALARME, aperte qualquer botão de volume ou vire o celular para silenciar.",
             callbackPhone = prefs.lostCallbackPhone,
-            alarmActive = true,
+            launchFullScreenUi = true,
         )
-        runCatching { startActivity(alertIntent) }
     }
 
     private fun buildNotification(contentText: String): Notification {

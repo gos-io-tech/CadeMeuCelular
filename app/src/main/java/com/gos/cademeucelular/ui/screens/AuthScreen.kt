@@ -103,7 +103,7 @@ fun AuthScreen(
             )
 
             Text(
-                text = "Rastreio em tempo real, sirene máxima no silencioso e bloqueio remoto de qualquer navegador.",
+                text = "Encontre seu celular no silencioso, peça ajuda com o Botão SOS e proteja sua família de qualquer navegador.",
                 color = TextSecondary,
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
@@ -123,7 +123,7 @@ fun AuthScreen(
                 ) {
                     Icon(Icons.Default.Lock, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(18.dp))
                     Text(
-                        text = "${state.appConfig.trialDays} dias grátis para Encontrar Celular • Planos Pix a partir de $pass24hFormatted (24h) ou $annualFormatted",
+                        text = "${state.appConfig.trialDays} dias grátis (Encontrar Celular + Botão SOS) • Planos Pix a partir de $pass24hFormatted (24h) ou $annualFormatted",
                         color = EmeraldPrimary,
                         fontSize = 12.sp,
                         lineHeight = 16.sp,
