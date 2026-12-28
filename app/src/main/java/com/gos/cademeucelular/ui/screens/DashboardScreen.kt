@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.ExpandLess
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Sms
@@ -40,10 +42,12 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -67,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gos.cademeucelular.CadeUiState
+import com.gos.cademeucelular.ui.components.CadeBrandIcon
 import com.gos.cademeucelular.ui.theme.AmberWarn
 import com.gos.cademeucelular.ui.theme.BgCard
 import com.gos.cademeucelular.ui.theme.BgCardElevated
@@ -103,6 +108,20 @@ fun DashboardScreen(
     onOpenSubscription: () -> Unit,
     onInstallApkUpdate: () -> Unit,
     onShareAppWhatsApp: () -> Unit,
+    onRequestSosPermissions: () -> Unit,
+    onAddSosContact: (name: String, phone: String, isPrimary: Boolean) -> Unit,
+    onRemoveSosContact: (id: String) -> Unit,
+    onSetSosPrimaryContact: (id: String) -> Unit,
+    onUpdateSosOptions: (
+        presetId: String,
+        customMessage: String,
+        autoSendSms: Boolean,
+        autoCallPrimary: Boolean,
+        activateLostMode: Boolean,
+        playSiren: Boolean,
+    ) -> Unit,
+    onBuildSosPreview: () -> String,
+    onTriggerSosPanic: () -> Unit,
 ) {
     val isLostMode = state.device?.isLostMode == true
     val isExpired = state.access.isExpired
@@ -114,6 +133,8 @@ fun DashboardScreen(
     }
     var clapOptionsExpanded by rememberSaveable { mutableStateOf(false) }
     var showPermissionWizard by rememberSaveable { mutableStateOf(false) }
+    var showSosConfigDialog by rememberSaveable { mutableStateOf(false) }
+    var showSosCountdownDialog by rememberSaveable { mutableStateOf(false) }
 
     if (showPermissionWizard) {
         PermissionWizardDialog(
@@ -123,6 +144,31 @@ fun DashboardScreen(
             onRequestNotifications = onRequestNotifications,
             onRequestDeviceAdmin = onRequestDeviceAdmin,
             onDismiss = { showPermissionWizard = false },
+        )
+    }
+
+    if (showSosConfigDialog) {
+        SosConfigDialog(
+            config = state.sosConfig,
+            permissions = state.permissions,
+            previewMessage = onBuildSosPreview(),
+            onAddContact = onAddSosContact,
+            onRemoveContact = onRemoveSosContact,
+            onSetPrimaryContact = onSetSosPrimaryContact,
+            onSaveOptions = onUpdateSosOptions,
+            onRequestSosPermissions = onRequestSosPermissions,
+            onDismiss = { showSosConfigDialog = false },
+        )
+    }
+
+    if (showSosCountdownDialog) {
+        SosCountdownDialog(
+            config = state.sosConfig,
+            onConfirmTrigger = {
+                showSosCountdownDialog = false
+                onTriggerSosPanic()
+            },
+            onCancel = { showSosCountdownDialog = false },
         )
     }
 
@@ -142,8 +188,8 @@ fun DashboardScreen(
     val heroSubtitle = when {
         isExpired -> "Sua licença expirou. Ative um plano Pix para voltar a rastrear e proteger."
         isLostMode -> "Enviando GPS em tempo real a cada 30s sempre que houver movimento."
-        state.access.isTrial -> "Encontrar Celular liberado no teste grátis."
-        else -> "Proteção total ativa: Encontrar Celular + Ferramentas PRO."
+        state.access.isTrial -> "Encontrar Celular + Botão do Pânico SOS liberados no teste grátis."
+        else -> "Proteção total ativa: Encontrar Celular + SOS + Ferramentas PRO."
     }
 
     Column(
@@ -235,23 +281,27 @@ fun DashboardScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = (if (needsPermissions && !isLostMode) AmberWarn else heroAccent).copy(alpha = 0.18f),
-                        border = BorderStroke(
-                            1.dp,
-                            (if (needsPermissions && !isLostMode) AmberWarn else heroAccent).copy(alpha = 0.45f),
-                        ),
-                        modifier = Modifier.size(52.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (isExpired || isLostMode || needsPermissions) Icons.Default.Warning else Icons.Default.Shield,
-                                contentDescription = null,
-                                tint = if (needsPermissions && !isLostMode) AmberWarn else heroAccent,
-                                modifier = Modifier.size(28.dp),
-                            )
+                    if (isExpired || isLostMode || needsPermissions) {
+                        Surface(
+                            shape = CircleShape,
+                            color = (if (needsPermissions && !isLostMode) AmberWarn else heroAccent).copy(alpha = 0.18f),
+                            border = BorderStroke(
+                                1.dp,
+                                (if (needsPermissions && !isLostMode) AmberWarn else heroAccent).copy(alpha = 0.45f),
+                            ),
+                            modifier = Modifier.size(52.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = null,
+                                    tint = if (needsPermissions && !isLostMode) AmberWarn else heroAccent,
+                                    modifier = Modifier.size(28.dp),
+                                )
+                            }
                         }
+                    } else {
+                        CadeBrandIcon(size = 52.dp)
                     }
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(heroTitle, color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
@@ -333,6 +383,153 @@ fun DashboardScreen(
                             text = "Reativar via Pix (a partir de ${String.format(ptBr, "R$ %.0f", state.appConfig.pass24hPriceBrl)} / 24h)",
                             fontWeight = FontWeight.Bold,
                         )
+                    }
+                }
+            }
+        }
+
+        // 2.5 Botão do Pânico / SOS (disponível no Teste Grátis + todos os planos ativos)
+        if (!isExpired) {
+            val sosContacts = state.sosConfig.contacts
+            val primaryContact = state.sosConfig.primaryCallContact
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = Color.Transparent,
+                border = BorderStroke(1.2.dp, CrimsonAlert.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                CrimsonAlert.copy(alpha = 0.22f),
+                                BgCard,
+                            ),
+                        ),
+                    ),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = CrimsonAlert.copy(alpha = 0.2f),
+                                border = BorderStroke(1.dp, CrimsonAlert.copy(alpha = 0.6f)),
+                                modifier = Modifier.size(38.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Call,
+                                        contentDescription = null,
+                                        tint = CrimsonAlert,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                            Column {
+                                Text(
+                                    text = "Botão do Pânico • SOS",
+                                    color = TextPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                                Text(
+                                    text = if (sosContacts.isEmpty()) {
+                                        "Cadastre seus contatos de emergência"
+                                    } else {
+                                        "Liga p/ ${primaryContact?.name ?: sosContacts.first().name} • ${sosContacts.size} contato(s) WhatsApp/SMS"
+                                    },
+                                    color = TextSecondary,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = (if (sosContacts.isEmpty()) AmberWarn else EmeraldPrimary).copy(alpha = 0.16f),
+                            border = BorderStroke(
+                                1.dp,
+                                (if (sosContacts.isEmpty()) AmberWarn else EmeraldPrimary).copy(alpha = 0.45f),
+                            ),
+                        ) {
+                            Text(
+                                text = if (sosContacts.isEmpty()) "CONFIGURAR" else "PRONTO",
+                                color = if (sosContacts.isEmpty()) AmberWarn else EmeraldPrimary,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = {
+                                if (sosContacts.isEmpty()) {
+                                    showSosConfigDialog = true
+                                } else {
+                                    showSosCountdownDialog = true
+                                }
+                            },
+                            enabled = !state.isSosTriggering,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = CrimsonAlert,
+                                contentColor = Color.White,
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1.45f)
+                                .height(50.dp),
+                        ) {
+                            if (state.isSosTriggering) {
+                                CircularProgressIndicator(
+                                    color = Color.White,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.size(8.dp))
+                                Text("Enviando SOS...", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                            } else {
+                                Icon(Icons.Default.Warning, contentDescription = null, modifier = Modifier.size(19.dp))
+                                Spacer(Modifier.size(6.dp))
+                                Text("SOS • PEDIR AJUDA", fontWeight = FontWeight.Black, fontSize = 13.sp)
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = { showSosConfigDialog = true },
+                            border = BorderStroke(1.dp, BorderSubtle),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(0.85f)
+                                .height(50.dp),
+                        ) {
+                            Icon(Icons.Default.Settings, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.size(4.dp))
+                            Text(
+                                text = "Contatos",
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }

@@ -13,13 +13,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -49,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gos.cademeucelular.CadeUiState
+import com.gos.cademeucelular.ui.components.CadeBrandIcon
 import com.gos.cademeucelular.ui.theme.BgCard
 import com.gos.cademeucelular.ui.theme.BgDeep
 import com.gos.cademeucelular.ui.theme.BorderSubtle
@@ -64,6 +64,7 @@ fun AuthScreen(
     onSignIn: (email: String, password: String) -> Unit,
     onSignUp: (email: String, password: String, name: String, trustedName: String, trustedPhone: String) -> Unit,
     onResetPassword: (email: String) -> Unit,
+    onOpenHelp: () -> Unit = {},
 ) {
     var isCreateMode by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
@@ -92,21 +93,7 @@ fun AuthScreen(
         ) {
             Spacer(Modifier.height(14.dp))
 
-            Surface(
-                shape = CircleShape,
-                color = EmeraldPrimary.copy(alpha = 0.16f),
-                border = BorderStroke(1.5.dp, EmeraldPrimary.copy(alpha = 0.45f)),
-                modifier = Modifier.size(78.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Shield,
-                        contentDescription = null,
-                        tint = EmeraldPrimary,
-                        modifier = Modifier.size(40.dp),
-                    )
-                }
-            }
+            CadeBrandIcon(size = 86.dp)
 
             Text(
                 text = "CadêMeuCelular",
@@ -267,6 +254,22 @@ fun AuthScreen(
                         }
                     }
                 }
+            }
+
+            TextButton(onClick = onOpenHelp) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                    contentDescription = null,
+                    tint = CyanAccent,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.size(6.dp))
+                Text(
+                    text = "Conhecer todas as funcionalidades (Ajuda)",
+                    color = CyanAccent,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                )
             }
 
             state.snapshot?.let { snap ->

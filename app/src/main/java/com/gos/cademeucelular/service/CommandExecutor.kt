@@ -268,7 +268,7 @@ object CommandExecutor {
         )
 
         val notification = NotificationCompat.Builder(context, CadeApplication.CHANNEL_ALERTS)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle("CELULAR PERDIDO — CadeMeuCelular")
             .setContentText(message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))

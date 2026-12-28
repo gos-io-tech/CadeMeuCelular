@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Shield outline -->
+    <path
+        android:pathData="M54,23.5L29.5,32V51.5C29.5,66.2 39.8,78.5 54,83.5C68.2,78.5 78.5,66.2 78.5,51.5V32L54,23.5Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.2" />
+
+    <!-- Key silhouette -->
+    <group
+        android:pivotX="48"
+        android:pivotY="52"
+        android:rotation="-22">
+        <path
+            android:pathData="M48,37A5.5,5.5 0,1 0,48 48A5.5,5.5 0,1 0,48 37Z"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="3.4" />
+        <path
+            android:pathData="M48,48.2L48,65M48,58.2L54,58.2M48,63.6L52.5,63.6"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="3.2" />
+    </group>
+
+    <!-- Magnifying glass rim & handle -->
+    <path
+        android:pathData="M56.5,39.5A13,13 0,1 0,56.5 65.5A13,13 0,1 0,56.5 39.5Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.6" />
+    <path
+        android:pathData="M65.8,61.8L75.4,71.4"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="5.2" />
+</vector>

@@ -4,7 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#0A0F1C" />
-  <title>CadeMeuCelular — Painel de Emergencia</title>
+  <title>CadêMeuCelular — Painel de Emergência</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
   <link rel="manifest" href="/manifest.json" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
@@ -111,6 +113,49 @@
       background: var(--card); border: 1px solid var(--border); border-radius: 18px;
       padding: 18px; width: 100%; max-width: 460px;
     }
+    .help-modal-card {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 20px;
+      padding: 18px; width: 100%; max-width: 680px; max-height: 88vh;
+      display: flex; flex-direction: column; gap: 10px;
+      box-shadow: 0 24px 60px rgba(0,0,0,.65);
+    }
+    .help-chips {
+      display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px;
+      scrollbar-width: none;
+    }
+    .help-chips::-webkit-scrollbar { display: none; }
+    .help-chip {
+      flex: 0 0 auto; background: var(--card2); color: var(--muted);
+      border: 1px solid var(--border); border-radius: 999px;
+      padding: 6px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .help-chip.active {
+      background: rgba(16,185,129,.2); color: var(--emerald); border-color: var(--emerald);
+    }
+    .help-list {
+      overflow-y: auto; display: flex; flex-direction: column; gap: 10px;
+      padding-right: 2px; flex: 1 1 auto;
+    }
+    details.help-item {
+      background: var(--card); border: 1px solid var(--border); border-radius: 15px;
+      padding: 12px 14px; transition: border-color .15s;
+    }
+    details.help-item[open] { border-color: rgba(34,211,238,.55); }
+    details.help-item summary {
+      cursor: pointer; list-style: none; display: flex; align-items: flex-start;
+      justify-content: space-between; gap: 10px;
+    }
+    details.help-item summary::-webkit-details-marker { display: none; }
+    .help-summary-title { font-weight: 800; font-size: 14px; color: var(--text); }
+    .help-summary-desc { font-size: 12px; color: var(--muted); margin-top: 3px; line-height: 1.45; }
+    .help-body {
+      margin-top: 10px; padding: 11px 12px; border-radius: 12px;
+      background: var(--card2); border: 1px solid var(--border);
+      font-size: 12px; line-height: 1.55; color: var(--text);
+    }
+    .help-body ol { margin: 6px 0 0; padding-left: 18px; }
+    .help-body li { margin-bottom: 4px; }
+    .help-label { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .4px; }
     @media print {
       body { background: #fff; color: #000; }
       .topbar, #authView, #commandsCard, #alertsCard, .no-print { display: none !important; }
@@ -121,14 +166,17 @@
 <body>
   <header class="topbar">
     <div class="brand">
-      <div class="shield">🛡️</div>
+      <img src="/icon.svg" alt="CadêMeuCelular" width="38" height="38" style="border-radius:10px;border:1px solid rgba(16,185,129,.45);display:block;" />
       <div>
-        <div>CadeMeuCelular</div>
-        <div style="font-size:11px;color:var(--muted);font-weight:500;">Painel Mobile de Emergencia</div>
+        <div>CadêMeuCelular</div>
+        <div style="font-size:11px;color:var(--muted);font-weight:500;">Painel Mobile de Emergência</div>
       </div>
     </div>
-    <div id="topActions" class="hidden" style="display:flex;gap:8px;align-items:center;">
-      <button id="btnLogout" class="btn btn-ghost btn-sm">Sair</button>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <button id="btnHelpTop" type="button" class="btn btn-ghost btn-sm" style="border-color:rgba(34,211,238,.45);color:var(--cyan);">❓ Ajuda</button>
+      <div id="topActions" class="hidden" style="display:flex;gap:8px;align-items:center;">
+        <button id="btnLogout" class="btn btn-ghost btn-sm">Sair</button>
+      </div>
     </div>
   </header>
 
@@ -146,8 +194,9 @@
         <input id="loginPass" type="password" required placeholder="Sua senha" autocomplete="current-password" />
         <button id="btnLogin" class="btn btn-primary" type="submit">Entrar no Painel de Rastreio</button>
       </form>
-      <div style="text-align:center;margin-top:12px;">
+      <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:12px;">
         <button id="btnForgot" type="button" class="btn btn-ghost btn-sm">Esqueci minha senha</button>
+        <button id="btnHelpLogin" type="button" class="btn btn-ghost btn-sm" style="border-color:rgba(34,211,238,.45);color:var(--cyan);">📖 Guia de Funcionalidades</button>
       </div>
     </section>
 
@@ -311,6 +360,39 @@
       <div class="grid-2">
         <button id="btnCancelMsg" class="btn btn-ghost" type="button">Cancelar</button>
         <button id="btnSendMsg" class="btn btn-primary" type="button">Enviar para a Tela</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL CENTRAL DE AJUDA & GUIA DE FUNCIONALIDADES -->
+  <div id="helpModal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="helpModalTitle">
+    <div class="help-modal-card">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <img src="/icon.svg" alt="CadêMeuCelular" width="38" height="38" style="border-radius:10px;border:1px solid rgba(16,185,129,.45);display:block;" />
+          <div>
+            <div id="helpModalTitle" style="font-weight:800;font-size:16px;">Ajuda &amp; Guia Completo</div>
+            <div style="font-size:11px;color:var(--muted);">Todas as 16 funcionalidades do App e do Painel Web passo a passo</div>
+          </div>
+        </div>
+        <button id="btnCloseHelpX" type="button" class="btn btn-ghost btn-sm" aria-label="Fechar ajuda">✕</button>
+      </div>
+
+      <input id="helpSearch" type="search" aria-label="Buscar funcionalidade" placeholder="Buscar recurso (ex: palmas, SMS, lixeira, realinhar, IMEI, golpe, Pix...)" style="margin-bottom:0;" />
+
+      <div id="helpChips" class="help-chips">
+        <button type="button" class="help-chip active" data-cat="all">Tudo (15)</button>
+        <button type="button" class="help-chip" data-cat="protection">Proteção</button>
+        <button type="button" class="help-chip" data-cat="triggers">Gatilhos &amp; B.O.</button>
+        <button type="button" class="help-chip" data-cat="cleaner">Limpeza PRO</button>
+        <button type="button" class="help-chip" data-cat="web">Web &amp; Planos</button>
+      </div>
+
+      <div id="helpList" class="help-list"></div>
+
+      <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--border);">
+        <a href="/suporte?app=cademeucelular" class="btn btn-ghost btn-sm" style="border-color:rgba(34,211,238,.45);color:var(--cyan);text-decoration:none;">🎧 Central de Suporte</a>
+        <button id="btnCloseHelp" type="button" class="btn btn-primary btn-sm">Entendi</button>
       </div>
     </div>
   </div>
@@ -723,6 +805,289 @@
     });
 
     $("btnPrintBo").addEventListener("click", () => window.print());
+
+    // ===== CENTRAL DE AJUDA & GUIA DE FUNCIONALIDADES =====
+    const HELP_FEATURES = [
+      {
+        cat: "protection",
+        badge: "Teste + Todos",
+        pillClass: "pill-danger",
+        title: "0. Botão do Pânico • SOS (Ligação + WhatsApp + SMS + GPS)",
+        summary: "Emergência com 1 toque: liga para o contato principal, dispara SMS automático com link do Google Maps para N pessoas e abre envio rápido no WhatsApp.",
+        where: "App → aba Proteção → card vermelho \"Botão do Pânico • SOS\" (liberado desde o Teste Grátis).",
+        steps: [
+          "Toque em \"Contatos\" no card SOS para cadastrar quantos familiares ou amigos quiser e definir quem recebe a Ligação Principal.",
+          "Escolha entre 3 modelos prontos (Socorro Urgente, Mal-estar/Saúde, Situação Insegura) ou escreva sua própria mensagem.",
+          "Configure se deseja Modo Silencioso/Discreto (recomendado) ou Sirene, além do envio automático de SMS e Modo Perdido 30s.",
+          "Ao acionar \"SOS • PEDIR AJUDA\", uma contagem cancelável de 3 segundos evita toques acidentais; em seguida o app liga, envia SMS + localização para todos, registra alerta crítico na Linha do Tempo do Painel Web e exibe botões de 1 toque para enviar no WhatsApp (Grupo da Família e cada contato)."
+        ]
+      },
+      {
+        cat: "protection",
+        badge: "Essencial",
+        pillClass: "pill-warn",
+        title: "1. Assistente de Permissões (Blindagem 4/4)",
+        summary: "Guia passo a passo no app para liberar GPS, 2º plano, Notificações e Bloqueio Remoto sem travar nas telas do Android.",
+        where: "App → aba Proteção → banner \"Falta ativar permissão(ões)\" ou Checklist de Blindagem.",
+        steps: [
+          "Toque em \"Ativar permissões passo a passo\" no card principal da aba Proteção.",
+          "Conclua cada passo: 1) Localização GPS, 2) GPS em 2º Plano (Permissões → Localização → \"Permitir o tempo todo\"), 3) Notificações e 4) Bloqueio Remoto (Device Admin).",
+          "Ao retornar para o app, o assistente avança automaticamente para o próximo passo pendente.",
+          "No Checklist de Blindagem, libere também \"Furar Não Perturbe (DND)\" e \"Isenção de Bateria\"."
+        ]
+      },
+      {
+        cat: "web",
+        badge: "Teste + Todos",
+        pillClass: "pill-ok",
+        title: "2. Painel Web de Emergência (Qualquer Navegador)",
+        summary: "Controle seu celular perdido de qualquer computador ou celular emprestado sem instalar nada.",
+        where: "Navegador → https://cademeucelular.vercel.app (ou App → aba Proteção → botão \"Painel Web\").",
+        steps: [
+          "Entre com o mesmo e-mail e senha cadastrados no app CadêMeuCelular.",
+          "Selecione o aparelho no topo para conferir bateria, operadora, última sincronização e mapa em tempo real.",
+          "Use os botões de 1 toque: Tocar Sirene Máxima, Parar Sirene, Localizar Agora, Modo Perdido (30s), Mensagem na Tela ou Bloquear Tela.",
+          "Clique em \"Abrir Rota\" no mapa para traçar o caminho direto no Google Maps."
+        ]
+      },
+      {
+        cat: "protection",
+        badge: "Teste + Todos",
+        pillClass: "pill-ok",
+        title: "3. Sincronizar GPS & Modo Perdido (30s)",
+        summary: "Envia localização imediata ou ativa rastreamento contínuo a cada 30 segundos em movimento.",
+        where: "App → aba Proteção → Ações Rápidas (\"Sincronizar GPS\" / \"Modo Perdido\") ou Painel Web.",
+        steps: [
+          "Use \"Sincronizar GPS\" no app ou \"Localizar Agora\" no site para atualizar as coordenadas imediatamente.",
+          "Ative o \"Modo Perdido\" para rastrear continuamente mesmo com a tela bloqueada.",
+          "Quando recuperar o aparelho, toque em \"Encerrar Modo Perdido\" no app/site ou envie o comando achei com seu PIN."
+        ]
+      },
+      {
+        cat: "protection",
+        badge: "Teste + Todos",
+        pillClass: "pill-ok",
+        title: "4. Sirene Máxima + Lanterna (Fura Silencioso)",
+        summary: "Dispara alarme no volume máximo e pisca o flash da câmera mesmo com o celular no modo silencioso ou Não Perturbe.",
+        where: "App → aba Proteção → \"Testar Sirene\", Painel Web, SMS Offline ou WhatsApp.",
+        steps: [
+          "No app, ative o reforço \"Furar Modo Não Perturbe (DND)\" no Checklist de Blindagem.",
+          "Dispare pelo botão \"Tocar Sirene Máxima\" no Painel Web, via SMS (CadeMeuCelular_bip_PIN), WhatsApp ou palmas.",
+          "Silencie clicando em \"Parar Sirene\" no app/site ou enviando o comando parar."
+        ]
+      },
+      {
+        cat: "protection",
+        badge: "Teste + Todos",
+        pillClass: "pill-ok",
+        title: "5. Encontrar por Palmas (2 Palmas)",
+        summary: "Bata 2 palmas em casa e o aparelho toca e pisca a lanterna para você achar embaixo de almofadas ou móveis.",
+        where: "App → aba Proteção → cartão \"Encontrar por Palmas\".",
+        steps: [
+          "Ative a chave de \"Encontrar por Palmas\" e autorize o microfone.",
+          "Toque no cartão para ajustar a sensibilidade, habilitar o flash e marcar \"Somente no Wi-Fi\" para poupar bateria fora de casa.",
+          "Bata 2 palmas firmes quando quiser encontrar o celular por perto."
+        ]
+      },
+      {
+        cat: "protection",
+        badge: "Teste + Todos",
+        pillClass: "pill-ok",
+        title: "6. Modo Não Mexa (Carregador & Movimento)",
+        summary: "Toca sirene imediatamente se alguém desconectar o cabo de energia ou mexer no celular sobre uma mesa.",
+        where: "App → aba Proteção → cartão \"Modo Não Mexa\".",
+        steps: [
+          "Ative \"Alerta ao desconectar carregador\" ao carregar o celular em locais públicos.",
+          "Ative \"Alerta de movimento\" ao deixar o telefone sobre mesas ou balcões.",
+          "Para desligar o alarme, desbloqueie o aparelho e toque em \"Desarmar\" na notificação ou no app."
+        ]
+      },
+      {
+        cat: "triggers",
+        badge: "Sem Bot / Offline",
+        pillClass: "pill-info",
+        title: "7. Gatilhos Diretos: SMS Offline & WhatsApp Pessoal",
+        summary: "Comande seu celular mesmo sem internet (SMS) ou por mensagem direto no seu próprio WhatsApp usando seu PIN secreto.",
+        where: "App → aba Gatilhos → seção \"Gatilhos Diretos (SMS Offline & WhatsApp)\".",
+        steps: [
+          "Cadastre um PIN secreto (4 a 8 dígitos) e ligue SMS Offline e/ou WhatsApp Pessoal.",
+          "Para WhatsApp Pessoal, autorize o \"Acesso a Notificações\" do Android quando solicitado.",
+          "Peça a qualquer amigo enviar (aceita também o prefixo curto CMC_): CadeMeuCelular_bip_PIN (sirene), CadeMeuCelular_gps_PIN (mapa), CadeMeuCelular_perdido_PIN (modo perdido), CadeMeuCelular_bloquear_PIN (travar tela), CadeMeuCelular_msg_PIN texto (mensagem na tela), CadeMeuCelular_parar_PIN ou CadeMeuCelular_achei_PIN."
+        ]
+      },
+      {
+        cat: "triggers",
+        badge: "Teste + Todos",
+        pillClass: "pill-ok",
+        title: "8. Cofre Digital, IMEI & Kit B.O. (Celular Seguro Gov.br)",
+        summary: "Armazena IMEI, Nota Fiscal (número e foto) e Contato Anjo prontos para boletim de ocorrência e bloqueio no Gov.br.",
+        where: "App → aba Gatilhos → \"Cofre do Aparelho\" e Painel Web → cartão \"Kit B.O.\".",
+        steps: [
+          "Preencha o apelido do aparelho, IMEI (leitura assistida ou *#06#), Nota Fiscal e Contato Anjo na aba Gatilhos.",
+          "Opcionalmente anexe a foto da Nota Fiscal no cofre.",
+          "Em emergência, acesse este Painel Web e clique em \"Imprimir / PDF\" no card Kit B.O. ou abra o portal oficial \"Celular Seguro\"."
+        ]
+      },
+      {
+        cat: "cleaner",
+        badge: "PRO",
+        pillClass: "pill-warn",
+        title: "9. Saúde do Aparelho & Guardião de Bateria",
+        summary: "Acompanha RAM, armazenamento, temperatura e alerta ao atingir a carga ideal ou superaquecimento.",
+        where: "App → aba Limpeza → sub-aba \"Saúde\".",
+        steps: [
+          "Consulte o uso de Memória RAM, Armazenamento interno e Temperatura do aparelho.",
+          "Configure a meta de carga (ex.: 85% ou 90%) e ative o alerta de superaquecimento para preservar a bateria."
+        ]
+      },
+      {
+        cat: "cleaner",
+        badge: "PRO",
+        pillClass: "pill-warn",
+        title: "10. Limpeza de Galeria (Deslizar + Lixeira em Lote)",
+        summary: "Revise fotos, prints, WhatsApp e vídeos deslizando para Lixeira ou Manter, com opção de confirmar várias exclusões de uma só vez.",
+        where: "App → aba Limpeza → sub-aba \"Galeria\".",
+        steps: [
+          "Libere acesso às mídias e escolha o filtro (Tudo, Prints, WhatsApp, Vídeos ou Grandes).",
+          "Deslize para a esquerda (ou toque em Lixeira) para descartar, ou para a direita (Manter) para preservar.",
+          "Marque \"Perguntar uma única vez por sessão (em lote)\" para acumular as fotos e enviá-las juntas para a Lixeira do Android com 1 única confirmação (com opção Desfazer antes de confirmar)."
+        ]
+      },
+      {
+        cat: "cleaner",
+        badge: "PRO",
+        pillClass: "pill-warn",
+        title: "11. Desinstalador Inteligente & Realinhar Ícones",
+        summary: "Classifica cada app por risco de desinstalação (Seguro, Avaliar, Não desinstalar) e ajuda a remover buracos deixados na tela inicial.",
+        where: "App → aba Limpeza → sub-aba \"Apps\".",
+        steps: [
+          "Filtre apps por tamanho ou recomendação: Verde (Seguro remover), Amarelo (Avaliar — bancos/mensageiros/nuvem) e Vermelho (Essencial do sistema).",
+          "Toque em \"Desinstalar\" com diálogo de segurança extra para evitar remoções acidentais.",
+          "Após desinstalar apps, toque em \"Realinhar Apps\" para abrir o guia específico do seu launcher (Samsung One UI, Motorola, Xiaomi, Pixel, etc.) e reorganizar os ícones."
+        ]
+      },
+      {
+        cat: "cleaner",
+        badge: "PRO",
+        pillClass: "pill-warn",
+        title: "12. Arquivos Grandes & Downloads Esquecidos",
+        summary: "Localiza APKs antigos, vídeos pesados e arquivos esquecidos em Downloads ocupando memória.",
+        where: "App → aba Limpeza → sub-aba \"Arquivos\".",
+        steps: [
+          "Conceda permissão de acesso aos arquivos e toque em \"Escanear\".",
+          "Marque os itens indesejados e toque em \"Remover selecionados\" para liberar espaço na hora."
+        ]
+      },
+      {
+        cat: "cleaner",
+        badge: "PRO",
+        pillClass: "pill-warn",
+        title: "13. Limpeza Inteligente de SMS (OTP & Spam)",
+        summary: "Separa códigos OTP expirados, promoções e mensagens antigas para limpar sua caixa de SMS.",
+        where: "App → aba Limpeza → sub-aba \"SMS\".",
+        steps: [
+          "Toque em \"Analisar SMS\" e autorize a leitura das mensagens.",
+          "Selecione as mensagens ou categorias (OTP vencido, spam) que deseja remover.",
+          "Aceite definir temporariamente o app como gerenciador de SMS padrão (exigência do Android) e restaure seu app de mensagens normal em 1 toque ao terminar."
+        ]
+      },
+      {
+        cat: "cleaner",
+        badge: "PRO",
+        pillClass: "pill-warn",
+        title: "14. Detector Anti-Golpe (Links Suspeitos)",
+        summary: "Analisa links recebidos no WhatsApp/SMS para identificar phishing, imitação de bancos/Correios/Gov.br e encurtadores arriscados.",
+        where: "App → aba Limpeza → sub-aba \"Links\" (ou Compartilhar do Android → CadêMeuCelular).",
+        steps: [
+          "Copie o link suspeito sem abrir no navegador, cole na aba Links e toque em \"Verificar Link\".",
+          "Ou toque em Compartilhar direto no WhatsApp/SMS e escolha \"CadêMeuCelular\" para analisar instantaneamente.",
+          "Confira o nível de risco e os alertas antes de clicar."
+        ]
+      },
+      {
+        cat: "web",
+        badge: "Pix Direto",
+        pillClass: "pill-ok",
+        title: "15. Teste Grátis, Planos Pix & Central de Suporte",
+        summary: "7 dias grátis no Encontrar Celular; depois escolha Ação Única 24h (R$ 20), Individual (R$ 50/ano) ou Familiar 3 contas (R$ 70/ano) sem renovação automática.",
+        where: "App → aba Planos (ou selo do plano no topo) e Central de Suporte em /suporte.",
+        steps: [
+          "Escolha o plano na aba Planos do app e gere o Pix (QR Code ou Copia e Cola).",
+          "Após pagar no app do seu banco, a licença PRO é liberada automaticamente.",
+          "Para atendimento humano com protocolo, abra a Central de Suporte pelo botão abaixo ou em /suporte."
+        ]
+      }
+    ];
+
+    let activeHelpCat = "all";
+
+    function renderHelpList() {
+      const q = ($("helpSearch").value || "").trim().toLowerCase();
+      const listEl = $("helpList");
+      const items = HELP_FEATURES.filter((item) => {
+        if (activeHelpCat !== "all" && item.cat !== activeHelpCat) return false;
+        if (!q) return true;
+        return item.title.toLowerCase().includes(q)
+          || item.summary.toLowerCase().includes(q)
+          || item.where.toLowerCase().includes(q)
+          || item.steps.some((s) => s.toLowerCase().includes(q));
+      });
+
+      if (!items.length) {
+        listEl.innerHTML = `<div style="text-align:center;padding:24px 10px;color:var(--muted);font-size:13px;">Nenhuma funcionalidade encontrada para "${escapeHtml(q)}".</div>`;
+        return;
+      }
+
+      listEl.innerHTML = items.map((item, idx) => `
+        <details class="help-item"${q || idx === 0 ? " open" : ""}>
+          <summary>
+            <div style="flex:1;">
+              <div class="help-summary-title">${escapeHtml(item.title)}</div>
+              <div class="help-summary-desc">${escapeHtml(item.summary)}</div>
+            </div>
+            <span class="pill ${item.pillClass}" style="flex-shrink:0;">${escapeHtml(item.badge)}</span>
+          </summary>
+          <div class="help-body">
+            <div class="help-label" style="color:var(--cyan);">Onde acessar</div>
+            <div style="margin-top:2px;margin-bottom:8px;">${escapeHtml(item.where)}</div>
+            <div class="help-label" style="color:var(--emerald);">Como usar passo a passo</div>
+            <ol>${item.steps.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ol>
+          </div>
+        </details>
+      `).join("");
+    }
+
+    function openHelpModal() {
+      $("helpModal").classList.remove("hidden");
+      renderHelpList();
+    }
+
+    function closeHelpModal() {
+      $("helpModal").classList.add("hidden");
+    }
+
+    $("btnHelpTop").addEventListener("click", openHelpModal);
+    $("btnHelpLogin").addEventListener("click", openHelpModal);
+    $("btnCloseHelp").addEventListener("click", closeHelpModal);
+    $("btnCloseHelpX").addEventListener("click", closeHelpModal);
+    $("helpModal").addEventListener("click", (e) => {
+      if (e.target === $("helpModal")) closeHelpModal();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !$("helpModal").classList.contains("hidden")) closeHelpModal();
+    });
+    $("helpSearch").addEventListener("input", renderHelpList);
+    $("helpChips").addEventListener("click", (e) => {
+      const btn = e.target.closest(".help-chip");
+      if (!btn) return;
+      activeHelpCat = btn.dataset.cat || "all";
+      document.querySelectorAll("#helpChips .help-chip").forEach((c) => c.classList.toggle("active", c === btn));
+      renderHelpList();
+    });
+
+    if (window.location.hash === "#guia" || new URLSearchParams(window.location.search).get("ajuda") === "1") {
+      openHelpModal();
+    }
 
     onAuthStateChanged(auth, (user) => {
       if (unsubProfile) unsubProfile();

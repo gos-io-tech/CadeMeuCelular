@@ -66,10 +66,19 @@ function buildRescueKitEmail({ displayName, email, panelUrl = "https://cademeuce
       <td align="center">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#111c33;border:1px solid #1e293b;border-radius:16px;overflow:hidden;">
           <tr>
-            <td style="padding:24px 24px 16px;background:linear-gradient(135deg,#0f172a,#1e3a8a);border-bottom:1px solid #1e293b;">
-              <div style="font-size:12px;letter-spacing:1.2px;text-transform:uppercase;color:#93c5fd;font-weight:700;">Kit de Resgate &bull; GOS Apps</div>
-              <h1 style="margin:8px 0 4px;font-size:22px;line-height:1.3;color:#ffffff;">Cad&ecirc; Meu Celular?</h1>
-              <p style="margin:0;font-size:14px;color:#cbd5e1;">Guarde este e-mail para localizar ou fazer seu aparelho tocar em segundos.</p>
+            <td style="padding:24px 24px 16px;background:linear-gradient(135deg,#081224,#0f2a3d);border-bottom:1px solid #1e293b;">
+              <table role="presentation" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td style="vertical-align:middle;padding-right:12px;">
+                    <img src="${escapeHtml(cleanPanel)}/icon.svg" width="46" height="46" alt="Cad&ecirc;MeuCelular" style="display:block;border-radius:12px;border:1px solid #10b981;" />
+                  </td>
+                  <td style="vertical-align:middle;">
+                    <div style="font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#34d399;font-weight:700;">Kit de Resgate &bull; GOS Apps</div>
+                    <h1 style="margin:4px 0 2px;font-size:21px;line-height:1.25;color:#ffffff;">Cad&ecirc; Meu Celular?</h1>
+                    <p style="margin:0;font-size:13px;color:#cbd5e1;">Guarde este e-mail para localizar ou fazer seu aparelho tocar em segundos.</p>
+                  </td>
+                </tr>
+              </table>
             </td>
           </tr>
           <tr>

@@ -15,6 +15,7 @@ import androidx.lifecycle.viewModelScope
 import com.google.firebase.firestore.ListenerRegistration
 import com.gos.cademeucelular.billing.PlayBillingManager
 import com.gos.cademeucelular.billing.SubscriptionBillingState
+import com.gos.cademeucelular.data.ActiveSosSession
 import com.gos.cademeucelular.data.AppConfig
 import com.gos.cademeucelular.data.CadePreferences
 import com.gos.cademeucelular.data.CadeRepository
@@ -35,6 +36,9 @@ import com.gos.cademeucelular.data.PlanTier
 import com.gos.cademeucelular.data.RemoteCommand
 import com.gos.cademeucelular.data.RemoteCommandType
 import com.gos.cademeucelular.data.SecurityAlert
+import com.gos.cademeucelular.data.SosConfig
+import com.gos.cademeucelular.data.SosContact
+import com.gos.cademeucelular.data.SosEmergencyEngine
 import com.gos.cademeucelular.data.StorageCleanerEngine
 import com.gos.cademeucelular.data.SubscriptionAccessState
 import com.gos.cademeucelular.data.SmsCleanerEngine
@@ -56,6 +60,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.FileOutputStream
 
@@ -75,6 +80,8 @@ data class PermissionChecklist(
     val canInstallApks: Boolean = false,
     val hasReadSms: Boolean = false,
     val isDefaultSmsApp: Boolean = false,
+    val hasSendSms: Boolean = false,
+    val hasCallPhone: Boolean = false,
 ) {
     val completedCount: Int
         get() = listOf(hasFineLocation, hasBackgroundLocation, hasNotifications, hasDeviceAdmin).count { it }
@@ -128,6 +135,9 @@ data class CadeUiState(
     val lastLinkScan: LinkScanResult? = null,
     val billing: SubscriptionBillingState = SubscriptionBillingState(),
     val activePixCharge: PixChargeResult? = null,
+    val sosConfig: SosConfig = SosConfig(),
+    val isSosTriggering: Boolean = false,
+    val activeSosSession: ActiveSosSession? = null,
     val isAlarmRinging: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
@@ -256,6 +266,7 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
         val canInstall = ApkUpdateManager.canRequestPackageInstalls(appContext)
         val hasReadSms = SmsCleanerEngine.hasReadSmsPermission(appContext)
         val isDefaultSms = SmsCleanerEngine.isDefaultSmsApp(appContext)
+        val hasCallPhone = SosEmergencyEngine.hasCallPhonePermission(appContext)
         val invoiceFileExists = prefs.invoicePhotoPath.isNotBlank() && File(prefs.invoicePhotoPath).exists()
 
         _uiState.update {
@@ -276,10 +287,13 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
                     canInstallApks = canInstall,
                     hasReadSms = hasReadSms,
                     isDefaultSmsApp = isDefaultSms,
+                    hasSendSms = hasSendSms,
+                    hasCallPhone = hasCallPhone,
                 ),
                 hasInvoicePhoto = invoiceFileExists,
                 batteryAlertTargetPercent = prefs.batteryAlertTargetPercent,
                 batteryOverheatAlertEnabled = prefs.batteryOverheatAlertEnabled,
+                sosConfig = prefs.loadSosConfig(),
             )
         }
         refreshDirectTriggerState()
@@ -419,6 +433,22 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
             )
         }.getOrNull()
 
+        // Pre-popula o primeiro contato SOS com o Contato Anjo cadastrado, se a lista SOS ainda estiver vazia.
+        val currentSos = prefs.loadSosConfig()
+        val seededSos = if (
+            currentSos.contacts.isEmpty() &&
+            SosEmergencyEngine.digitsOnly(profile.trustedContactPhone).length >= 8
+        ) {
+            val seedContact = SosContact(
+                name = profile.trustedContactName.trim().ifBlank { "Contato de Confiança" },
+                phone = profile.trustedContactPhone.trim(),
+                isPrimaryCall = true,
+            )
+            currentSos.copy(contacts = listOf(seedContact)).also { prefs.saveSosConfig(it) }
+        } else {
+            currentSos
+        }
+
         _uiState.update {
             it.copy(
                 isCheckingSession = false,
@@ -428,6 +458,7 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
                 access = access,
                 snapshot = snapshot,
                 device = device,
+                sosConfig = seededSos,
                 errorMessage = null,
             )
         }
@@ -676,6 +707,289 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
+    }
+
+    // --- Botao do Panico / SOS (liberado no Teste Gratis + todos os planos ativos) ---
+
+    fun addSosContact(name: String, phone: String, isPrimaryCall: Boolean = false) {
+        val cleanName = name.trim()
+        val cleanPhone = phone.trim()
+        if (cleanName.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Informe o nome do contato de emergencia.") }
+            return
+        }
+        if (SosEmergencyEngine.digitsOnly(cleanPhone).length < 8) {
+            _uiState.update { it.copy(errorMessage = "Informe um numero de telefone com DDD (ex: 11 99999-9999).") }
+            return
+        }
+        val current = prefs.loadSosConfig()
+        val newContact = SosContact(
+            name = cleanName,
+            phone = cleanPhone,
+            isPrimaryCall = isPrimaryCall || current.contacts.isEmpty(),
+        )
+        val updatedContacts = if (newContact.isPrimaryCall) {
+            current.contacts.map { it.copy(isPrimaryCall = false) } + newContact
+        } else {
+            current.contacts + newContact
+        }
+        val updated = current.copy(contacts = SosEmergencyEngine.normalizeContacts(updatedContacts))
+        prefs.saveSosConfig(updated)
+        _uiState.update {
+            it.copy(
+                sosConfig = updated,
+                statusMessage = "Contato SOS \"${newContact.name}\" adicionado!",
+                errorMessage = null,
+            )
+        }
+    }
+
+    fun removeSosContact(contactId: String) {
+        val current = prefs.loadSosConfig()
+        val remaining = SosEmergencyEngine.normalizeContacts(current.contacts.filterNot { it.id == contactId })
+        val updated = current.copy(contacts = remaining)
+        prefs.saveSosConfig(updated)
+        _uiState.update {
+            it.copy(
+                sosConfig = updated,
+                statusMessage = "Contato removido da lista SOS.",
+                errorMessage = null,
+            )
+        }
+    }
+
+    fun setSosPrimaryContact(contactId: String) {
+        val current = prefs.loadSosConfig()
+        val updatedList = current.contacts.map { it.copy(isPrimaryCall = it.id == contactId) }
+        val updated = current.copy(contacts = SosEmergencyEngine.normalizeContacts(updatedList))
+        prefs.saveSosConfig(updated)
+        val primaryName = updated.primaryCallContact?.name.orEmpty()
+        _uiState.update {
+            it.copy(
+                sosConfig = updated,
+                statusMessage = if (primaryName.isNotBlank()) {
+                    "$primaryName definido como ligacao principal do SOS."
+                } else {
+                    "Contato principal atualizado."
+                },
+                errorMessage = null,
+            )
+        }
+    }
+
+    fun updateSosConfigOptions(
+        presetId: String,
+        customMessage: String,
+        autoSendSms: Boolean,
+        autoCallPrimary: Boolean,
+        activateLostMode: Boolean,
+        playSiren: Boolean,
+    ) {
+        val current = prefs.loadSosConfig()
+        val updated = current.copy(
+            selectedPresetId = presetId,
+            customMessage = customMessage.trim().take(280),
+            autoSendSms = autoSendSms,
+            autoCallPrimary = autoCallPrimary,
+            activateLostMode = activateLostMode,
+            playSiren = playSiren,
+        )
+        prefs.saveSosConfig(updated)
+        _uiState.update {
+            it.copy(
+                sosConfig = updated,
+                statusMessage = "Configuracoes do Botao do Panico salvas!",
+                errorMessage = null,
+            )
+        }
+    }
+
+    fun buildSosPreviewMessage(): String {
+        val state = _uiState.value
+        val device = state.device
+        val snapshot = state.snapshot
+        return SosEmergencyEngine.buildEmergencyMessage(
+            baseMessage = state.sosConfig.effectiveBaseMessage,
+            senderName = state.profile?.displayName.orEmpty(),
+            lat = device?.lastLat ?: 0.0,
+            lng = device?.lastLng ?: 0.0,
+            address = device?.lastAddress.orEmpty(),
+            batteryPercent = snapshot?.batteryLevel ?: -1,
+        )
+    }
+
+    fun triggerSosPanic(onCallRequested: (String) -> Unit) {
+        val state = _uiState.value
+        if (!state.access.hasActiveProtection) {
+            _uiState.update {
+                it.copy(errorMessage = "Assinatura expirada. Renove para acionar o Botao do Panico SOS.")
+            }
+            return
+        }
+        val config = prefs.loadSosConfig()
+        if (config.contacts.isEmpty()) {
+            _uiState.update {
+                it.copy(errorMessage = "Cadastre ao menos 1 contato de emergencia antes de acionar o SOS.")
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSosTriggering = true, errorMessage = null, statusMessage = null) }
+
+            val snapshot = DeviceInfoCollector.collect(appContext, prefs)
+            val fallbackDevice = _uiState.value.device
+
+            // Tenta obter GPS atual com timeout curto (4.5s) para nunca travar em emergencia.
+            val freshLocation = withTimeoutOrNull(4500L) {
+                runCatching { LocationReporter.fetchCurrentLocation(appContext) }.getOrNull()
+            }
+
+            var finalLat = freshLocation?.latitude ?: (fallbackDevice?.lastLat ?: 0.0)
+            var finalLng = freshLocation?.longitude ?: (fallbackDevice?.lastLng ?: 0.0)
+            var finalAddress = fallbackDevice?.lastAddress.orEmpty()
+
+            val uid = repository.currentUid
+            if (uid != null && freshLocation != null) {
+                val uploaded = withTimeoutOrNull(3000L) {
+                    runCatching {
+                        LocationReporter.uploadKnownLocation(
+                            context = appContext,
+                            repository = repository,
+                            prefs = prefs,
+                            uid = uid,
+                            location = freshLocation,
+                            source = "sos_panic",
+                        )
+                    }.getOrNull()
+                }
+                if (uploaded != null) {
+                    finalLat = uploaded.lat
+                    finalLng = uploaded.lng
+                    if (uploaded.address.isNotBlank()) finalAddress = uploaded.address
+                }
+            }
+
+            val emergencyText = SosEmergencyEngine.buildEmergencyMessage(
+                baseMessage = config.effectiveBaseMessage,
+                senderName = _uiState.value.profile?.displayName.orEmpty(),
+                lat = finalLat,
+                lng = finalLng,
+                address = finalAddress,
+                batteryPercent = snapshot.batteryLevel,
+            )
+
+            // 1) Envio automatico de SMS para todos os N contatos (se habilitado e autorizado)
+            val hasSmsPerm = SosEmergencyEngine.hasSendSmsPermission(appContext)
+            val smsSentCount = if (config.autoSendSms && hasSmsPerm) {
+                withContext(Dispatchers.IO) {
+                    SosEmergencyEngine.sendSosSmsToAll(appContext, config.contacts, emergencyText)
+                }
+            } else {
+                0
+            }
+
+            // 2) Modo Perdido (GPS continuo a cada 30s) se configurado
+            var lostModeActivated = false
+            if (config.activateLostMode && uid != null) {
+                val primaryPhone = config.primaryCallContact?.phone.orEmpty()
+                runCatching {
+                    CommandExecutor.execute(
+                        context = appContext,
+                        command = RemoteCommand(
+                            id = "",
+                            uid = uid,
+                            type = RemoteCommandType.START_LOST_MODE,
+                            payloadMessage = config.effectiveBaseMessage,
+                            payloadPhone = primaryPhone,
+                        ),
+                        repository = repository,
+                    )
+                    lostModeActivated = true
+                }
+            }
+
+            // 3) Sirene opcional (por padrao silencioso para discricao em situacoes inseguras)
+            var sirenActivated = false
+            if (config.playSiren) {
+                AlarmController.startAlarm(appContext, flashTorch = true)
+                sirenActivated = true
+            }
+
+            // 4) Auditoria critica no Firestore / Painel Web
+            var cloudLogged = false
+            if (uid != null) {
+                val names = config.contacts.joinToString(", ") { it.name }.take(140)
+                cloudLogged = runCatching {
+                    repository.recordSecurityAlert(
+                        uid = uid,
+                        deviceId = snapshot.deviceId,
+                        type = "SOS_PANIC",
+                        title = "ALERTA SOS ACIONADO",
+                        detail = "Contatos: $names | SMS enviados: $smsSentCount/${config.contacts.size}",
+                        lat = finalLat,
+                        lng = finalLng,
+                        batteryLevel = snapshot.batteryLevel,
+                    )
+                    true
+                }.getOrDefault(false)
+            }
+
+            val primary = config.primaryCallContact
+            val session = ActiveSosSession(
+                triggeredAtMs = System.currentTimeMillis(),
+                message = emergencyText,
+                lat = finalLat,
+                lng = finalLng,
+                address = finalAddress,
+                batteryPercent = snapshot.batteryLevel,
+                smsSentCount = smsSentCount,
+                smsAttemptedCount = if (config.autoSendSms) config.contacts.size else 0,
+                smsPermissionMissing = config.autoSendSms && !hasSmsPerm,
+                calledContactName = primary?.name.orEmpty(),
+                calledContactPhone = primary?.phone.orEmpty(),
+                lostModeActivated = lostModeActivated,
+                sirenActivated = sirenActivated,
+                cloudLogged = cloudLogged,
+            )
+
+            _uiState.update {
+                it.copy(
+                    isSosTriggering = false,
+                    activeSosSession = session,
+                    statusMessage = "SOS acionado! SMS enviados: $smsSentCount/${config.contacts.size}. Envie no WhatsApp com 1 toque.",
+                )
+            }
+
+            // 5) Ligacao automatica para o contato principal
+            if (config.autoCallPrimary && primary != null) {
+                onCallRequested(primary.phone)
+            }
+        }
+    }
+
+    fun markSosWhatsAppContactSent(contactId: String) {
+        _uiState.update { state ->
+            val session = state.activeSosSession ?: return@update state
+            state.copy(
+                activeSosSession = session.copy(
+                    sentWhatsAppContactIds = session.sentWhatsAppContactIds + contactId,
+                ),
+            )
+        }
+    }
+
+    fun markSosWhatsAppGroupShared() {
+        _uiState.update { state ->
+            val session = state.activeSosSession ?: return@update state
+            state.copy(
+                activeSosSession = session.copy(groupWhatsAppShared = true),
+            )
+        }
+    }
+
+    fun dismissActiveSos() {
+        _uiState.update { it.copy(activeSosSession = null) }
     }
 
     fun createPixCharge(planTier: PlanTier) {

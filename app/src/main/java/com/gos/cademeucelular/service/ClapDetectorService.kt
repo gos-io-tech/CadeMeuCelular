@@ -208,7 +208,7 @@ class ClapDetectorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(this, CadeApplication.CHANNEL_SENSORS)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle("Encontrar por Palmas ativo")
             .setContentText("Bata 2 palmas para fazer o celular tocar e piscar a lanterna.")
             .setOngoing(true)

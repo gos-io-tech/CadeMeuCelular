@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 1. Outer Emerald Security Shield -->
+    <path android:pathData="M54,22L28.5,31V51.5C28.5,67 39.2,79.8 54,85C68.8,79.8 79.5,67 79.5,51.5V31L54,22Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="85"
+                android:startX="54"
+                android:startY="22"
+                android:type="linear">
+                <item
+                    android:color="#34D399"
+                    android:offset="0.0" />
+                <item
+                    android:color="#10B981"
+                    android:offset="0.55" />
+                <item
+                    android:color="#059669"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 2. Inner Dark Navy Shield Core (high contrast stage for Key + Magnifier) -->
+    <path android:pathData="M54,27L33.2,34.4V51.2C33.2,64 42,74.8 54,79.5C66,74.8 74.8,64 74.8,51.2V34.4L54,27Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="79.5"
+                android:startX="54"
+                android:startY="27"
+                android:type="linear">
+                <item
+                    android:color="#112645"
+                    android:offset="0.0" />
+                <item
+                    android:color="#071121"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 3. Golden Key (vault & remote lock) positioned cleanly inside the shield -->
+    <group
+        android:pivotX="48"
+        android:pivotY="52"
+        android:rotation="-22">
+        <!-- Key bow (ring) -->
+        <path
+            android:pathData="M48,36.4A5.8,5.8 0,1 0,48 48A5.8,5.8 0,1 0,48 36.4Z"
+            android:strokeColor="#FBBF24"
+            android:strokeWidth="3.8" />
+        <!-- Key shaft -->
+        <path
+            android:pathData="M48,48.2L48,65.8"
+            android:strokeColor="#FBBF24"
+            android:strokeLineCap="round"
+            android:strokeWidth="3.8" />
+        <!-- Key upper tooth -->
+        <path
+            android:pathData="M48,58.4L54.4,58.4"
+            android:strokeColor="#FBBF24"
+            android:strokeLineCap="round"
+            android:strokeWidth="3.4" />
+        <!-- Key lower tooth -->
+        <path
+            android:pathData="M48,64.2L52.8,64.2"
+            android:strokeColor="#F59E0B"
+            android:strokeLineCap="round"
+            android:strokeWidth="3.4" />
+    </group>
+
+    <!-- 4. Cyan Magnifying Glass (finder) focusing over the key -->
+    <path
+        android:pathData="M65.8,61.8L75.4,71.4"
+        android:strokeColor="#081224"
+        android:strokeLineCap="round"
+        android:strokeWidth="8.2" />
+    <path
+        android:pathData="M65.8,61.8L75.4,71.4"
+        android:strokeColor="#06B6D4"
+        android:strokeLineCap="round"
+        android:strokeWidth="5.4" />
+    <path
+        android:pathData="M67.2,63.2L73.8,69.8"
+        android:strokeColor="#67E8F9"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.6" />
+    <path
+        android:fillColor="#3422D3EE"
+        android:pathData="M56.5,39A13.5,13.5 0,1 0,56.5 66A13.5,13.5 0,1 0,56.5 39Z" />
+    <path
+        android:pathData="M56.5,39A13.5,13.5 0,1 0,56.5 66A13.5,13.5 0,1 0,56.5 39Z"
+        android:strokeColor="#081224"
+        android:strokeWidth="6.0" />
+    <path
+        android:pathData="M56.5,39A13.5,13.5 0,1 0,56.5 66A13.5,13.5 0,1 0,56.5 39Z"
+        android:strokeColor="#22D3EE"
+        android:strokeWidth="3.8" />
+    <path
+        android:pathData="M47.6,47.8A9.6,9.6 0,0 1,55.2 42.9"
+        android:strokeColor="#CCFBF1"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.9" />
+</vector>

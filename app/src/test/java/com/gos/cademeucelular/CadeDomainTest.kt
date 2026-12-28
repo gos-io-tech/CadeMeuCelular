@@ -423,4 +423,57 @@ class CadeDomainTest {
         assertEquals("Nova Launcher", generic.launcherName)
         assertTrue(generic.steps.isNotEmpty())
     }
+
+    @Test
+    fun sosEmergencyEngine_serializesContactsPreservesPrimaryAndFormatsMapsMessage() {
+        val contacts = listOf(
+            com.gos.cademeucelular.data.SosContact(
+                id = "c1",
+                name = "Filho | João",
+                phone = "(11) 99999-1111",
+                isPrimaryCall = false,
+            ),
+            com.gos.cademeucelular.data.SosContact(
+                id = "c2",
+                name = "Filha Maria",
+                phone = "+55 35 98888-2222",
+                isPrimaryCall = true,
+            ),
+        )
+        val serialized = com.gos.cademeucelular.data.SosEmergencyEngine.serializeContacts(contacts)
+        val restored = com.gos.cademeucelular.data.SosEmergencyEngine.deserializeContacts(serialized)
+        assertEquals(2, restored.size)
+        assertEquals("Filho | João", restored[0].name)
+        assertEquals("Filha Maria", restored[1].name)
+        assertEquals("c2", com.gos.cademeucelular.data.SosEmergencyEngine.primaryCallContact(restored)?.id)
+
+        // Normalizacao de telefone brasileiro para wa.me
+        assertEquals("5511999991111", com.gos.cademeucelular.data.SosEmergencyEngine.normalizeWhatsAppDigits("(11) 99999-1111"))
+        assertEquals("5535988882222", com.gos.cademeucelular.data.SosEmergencyEngine.normalizeWhatsAppDigits("+55 35 98888-2222"))
+        assertEquals("5511988887777", com.gos.cademeucelular.data.SosEmergencyEngine.normalizeWhatsAppDigits("011 98888-7777"))
+
+        // Mensagem com GPS + endereco + bateria
+        val msgWithGps = com.gos.cademeucelular.data.SosEmergencyEngine.buildEmergencyMessage(
+            baseMessage = com.gos.cademeucelular.data.SosPresetMessage.HEALTH.template,
+            senderName = "Dona Rosa",
+            lat = -23.55052,
+            lng = -46.633308,
+            address = "Praça da Sé, São Paulo",
+            batteryPercent = 64,
+        )
+        assertTrue(msgWithGps.contains("Dona Rosa"))
+        assertTrue(msgWithGps.contains("https://maps.google.com/?q=-23.550520,-46.633308"))
+        assertTrue(msgWithGps.contains("Praça da Sé"))
+        assertTrue(msgWithGps.contains("64%"))
+
+        // Mensagem sem GPS nao quebra e orienta ligar
+        val msgWithoutGps = com.gos.cademeucelular.data.SosEmergencyEngine.buildEmergencyMessage(
+            baseMessage = "",
+            lat = 0.0,
+            lng = 0.0,
+            batteryPercent = -1,
+        )
+        assertTrue(msgWithoutGps.contains("SOCORRO"))
+        assertFalse(msgWithoutGps.contains("https://maps.google.com"))
+    }
 }

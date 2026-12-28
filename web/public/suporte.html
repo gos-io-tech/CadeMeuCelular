@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#0A0F1C" />
   <title>Central de Suporte — Ecossistema GOS</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
   <style>
     :root {
       --bg: #0A0F1C;
@@ -117,13 +119,17 @@
 <body>
   <header class="topbar">
     <div class="brand">
-      <div class="logo-box">🎧</div>
+      <img src="/icon.svg" alt="CadêMeuCelular" width="36" height="36" style="border-radius:10px;border:1px solid rgba(16,185,129,.45);display:block;" />
       <div>
         <div>Central de Suporte GOS</div>
         <div id="appSubtitle" style="font-size:11px;color:var(--muted);font-weight:500;">Atendimento Unificado dos Apps GOS</div>
       </div>
     </div>
-    <span id="appBadge" class="pill pill-info">Todos os Apps</span>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <a href="/#guia" class="btn btn-ghost btn-sm" style="border-color:rgba(34,211,238,.45);color:var(--cyan);">📖 Guia</a>
+      <a href="/" class="btn btn-ghost btn-sm">Painel Web</a>
+      <span id="appBadge" class="pill pill-info">Todos os Apps</span>
+    </div>
   </header>
 
   <main class="wrap">

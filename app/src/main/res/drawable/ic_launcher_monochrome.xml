@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Smartphone outline -->
+    <path
+        android:pathData="M40.5,26.5H61.5A5.8,5.8 0,0 1,67.3 32.3V75.7A5.8,5.8 0,0 1,61.5 81.5H40.5A5.8,5.8 0,0 1,34.7 75.7V32.3A5.8,5.8 0,0 1,40.5 26.5Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.8" />
+
+    <!-- Top speaker pill & bottom bar -->
+    <path
+        android:pathData="M47.8,32.5H54.2M46.8,75.4H55.2"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.0" />
+
+    <!-- Key silhouette -->
+    <group
+        android:pivotX="49.5"
+        android:pivotY="53"
+        android:rotation="-20">
+        <path
+            android:pathData="M49.5,39.2A5,5 0,1 0,49.5 49.2A5,5 0,1 0,49.5 39.2Z"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="3.2" />
+        <path
+            android:pathData="M49.5,49.4L49.5,64.8M49.5,58.4L55,58.4M49.5,63.4L53.6,63.4"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="3.0" />
+    </group>
+
+    <!-- Magnifying glass rim & handle -->
+    <path
+        android:pathData="M59.5,41.6A12.9,12.9 0,1 0,59.5 67.4A12.9,12.9 0,1 0,59.5 41.6Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.5" />
+    <path
+        android:pathData="M68.6,63.6L76.8,71.8"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="5.0" />
+</vector>

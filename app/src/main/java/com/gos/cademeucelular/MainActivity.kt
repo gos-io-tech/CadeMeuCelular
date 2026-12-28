@@ -18,12 +18,16 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Shield
@@ -34,6 +38,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -65,13 +70,17 @@ import androidx.core.content.FileProvider
 import com.gos.cademeucelular.data.GalleryMediaItem
 import com.gos.cademeucelular.data.ImeiHelper
 import com.gos.cademeucelular.data.SmsCleanerEngine
+import com.gos.cademeucelular.data.SosEmergencyEngine
 import com.gos.cademeucelular.data.StorageCleanerEngine
 import com.gos.cademeucelular.service.ApkUpdateManager
 import com.gos.cademeucelular.service.CadeDeviceAdminReceiver
+import com.gos.cademeucelular.ui.components.CadeBrandIcon
 import com.gos.cademeucelular.ui.screens.AuthScreen
 import com.gos.cademeucelular.ui.screens.CleanerSubTab
 import com.gos.cademeucelular.ui.screens.DashboardScreen
 import com.gos.cademeucelular.ui.screens.HealthAndCleanerScreen
+import com.gos.cademeucelular.ui.screens.HelpGuideDialog
+import com.gos.cademeucelular.ui.screens.SosActiveDialog
 import com.gos.cademeucelular.ui.screens.SubscriptionScreen
 import com.gos.cademeucelular.ui.screens.VaultScreen
 import com.gos.cademeucelular.ui.theme.AmberWarn
@@ -135,7 +144,32 @@ private fun CadeAppShell(
     val state by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by rememberSaveable { mutableIntStateOf(initialTab) }
+    var showHelpGuide by rememberSaveable { mutableStateOf(false) }
     var pendingTrashBatch by remember { mutableStateOf<List<GalleryMediaItem>>(emptyList()) }
+
+    val openSupportPortal: () -> Unit = {
+        val base = state.appConfig.webPanelUrl.trim().trimEnd('/').ifBlank {
+            "https://cademeucelular.vercel.app"
+        }
+        val supportUri = Uri.parse("$base/suporte").buildUpon()
+            .appendQueryParameter("app", "cademeucelular")
+            .appendQueryParameter("nome", state.profile?.displayName.orEmpty())
+            .appendQueryParameter("contato", state.profile?.email.orEmpty())
+            .appendQueryParameter("meta", state.device?.deviceId.orEmpty())
+            .build()
+        runCatching {
+            activity.startActivity(Intent(Intent.ACTION_VIEW, supportUri))
+        }
+    }
+
+    if (showHelpGuide) {
+        HelpGuideDialog(
+            isLoggedIn = state.isLoggedIn,
+            onNavigateToTab = { tab -> selectedTab = tab },
+            onOpenSupport = openSupportPortal,
+            onDismiss = { showHelpGuide = false },
+        )
+    }
 
     var pendingPermissionSettingsFallback by remember { mutableStateOf(false) }
 
@@ -271,6 +305,54 @@ private fun CadeAppShell(
         }
     }
 
+    val sosPermissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { results ->
+        viewModel.refreshPermissions()
+        val callOk = results[Manifest.permission.CALL_PHONE] == true || SosEmergencyEngine.hasCallPhonePermission(activity)
+        val smsOk = results[Manifest.permission.SEND_SMS] == true || SosEmergencyEngine.hasSendSmsPermission(activity)
+        val msg = when {
+            callOk && smsOk -> "Permissões de Telefone e SMS liberadas para o Botão do Pânico!"
+            callOk -> "Ligação direta liberada! SMS pode ser enviado via WhatsApp em 1 toque."
+            smsOk -> "SMS automático liberado! Ligação abrirá no discador pronto."
+            else -> "Você ainda pode usar o SOS com WhatsApp em 1 toque e discador automático."
+        }
+        viewModel.showStatusMessage(msg)
+    }
+
+    val launchSosPhoneCall: (String) -> Unit = { phone ->
+        val (callIntent, _) = SosEmergencyEngine.buildCallIntent(activity, phone)
+        runCatching { activity.startActivity(callIntent) }.onFailure {
+            viewModel.showStatusMessage("Não foi possível abrir o discador para $phone.")
+        }
+    }
+
+    val activeSos = state.activeSosSession
+    if (activeSos != null) {
+        SosActiveDialog(
+            session = activeSos,
+            contacts = state.sosConfig.contacts,
+            isAlarmRinging = state.isAlarmRinging,
+            onSendWhatsAppGroup = { message ->
+                viewModel.markSosWhatsAppGroupShared()
+                val intent = SosEmergencyEngine.buildWhatsAppShareIntent(activity, message)
+                runCatching { activity.startActivity(intent) }.onFailure {
+                    viewModel.showStatusMessage("Não foi possível abrir o WhatsApp para compartilhar.")
+                }
+            },
+            onSendWhatsAppContact = { contact, message ->
+                viewModel.markSosWhatsAppContactSent(contact.id)
+                val intent = SosEmergencyEngine.buildWhatsAppDirectIntent(contact.phone, message)
+                runCatching { activity.startActivity(intent) }.onFailure {
+                    viewModel.showStatusMessage("Não foi possível abrir o WhatsApp para ${contact.name}.")
+                }
+            },
+            onCallContact = launchSosPhoneCall,
+            onStopSiren = viewModel::toggleTestAlarm,
+            onDismiss = viewModel::dismissActiveSos,
+        )
+    }
+
     var lastBannerWasError by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.statusMessage, state.errorMessage) {
@@ -314,6 +396,7 @@ private fun CadeAppShell(
                     onSignIn = viewModel::signIn,
                     onSignUp = viewModel::signUp,
                     onResetPassword = viewModel::sendPasswordReset,
+                    onOpenHelp = { showHelpGuide = true },
                 )
             }
         }
@@ -348,25 +431,40 @@ private fun CadeAppShell(
             Column {
                 TopAppBar(
                     title = {
-                        Text(
-                            text = when (selectedTab) {
-                                0 -> "CadêMeuCelular"
-                                1 -> "Saúde, Limpeza & Anti-Golpe"
-                                2 -> "Gatilhos & Cofre B.O."
-                                else -> "Planos Pix & Conta"
-                            },
-                            color = TextPrimary,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 19.sp,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CadeBrandIcon(size = 30.dp)
+                            Text(
+                                text = when (selectedTab) {
+                                    0 -> "CadêMeuCelular"
+                                    1 -> "Saúde & Limpeza"
+                                    2 -> "Gatilhos & Cofre"
+                                    else -> "Planos & Conta"
+                                },
+                                color = TextPrimary,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 18.sp,
+                                maxLines = 1,
+                            )
+                        }
                     },
                     actions = {
+                        IconButton(onClick = { showHelpGuide = true }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                                contentDescription = "Ajuda e Guia de Funcionalidades",
+                                tint = CyanAccent,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                         Surface(
                             onClick = { selectedTab = 3 },
                             shape = RoundedCornerShape(999.dp),
                             color = topPillColor.copy(alpha = 0.14f),
                             border = BorderStroke(1.dp, topPillColor.copy(alpha = 0.4f)),
-                            modifier = Modifier.padding(end = 14.dp),
+                            modifier = Modifier.padding(end = 12.dp),
                         ) {
                             Text(
                                 text = topPillLabel,
@@ -536,6 +634,22 @@ private fun CadeAppShell(
                     },
                     onShareAppWhatsApp = {
                         shareAppViaWhatsApp(activity, state.appConfig)
+                    },
+                    onRequestSosPermissions = {
+                        sosPermissionsLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.CALL_PHONE,
+                                Manifest.permission.SEND_SMS,
+                            ),
+                        )
+                    },
+                    onAddSosContact = viewModel::addSosContact,
+                    onRemoveSosContact = viewModel::removeSosContact,
+                    onSetSosPrimaryContact = viewModel::setSosPrimaryContact,
+                    onUpdateSosOptions = viewModel::updateSosConfigOptions,
+                    onBuildSosPreview = viewModel::buildSosPreviewMessage,
+                    onTriggerSosPanic = {
+                        viewModel.triggerSosPanic(onCallRequested = launchSosPhoneCall)
                     },
                 )
 
@@ -731,20 +845,7 @@ private fun CadeAppShell(
                         runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                     },
                     onNotifyCopied = viewModel::showStatusMessage,
-                    onOpenSupport = {
-                        val base = state.appConfig.webPanelUrl.trim().trimEnd('/').ifBlank {
-                            "https://cademeucelular.vercel.app"
-                        }
-                        val supportUri = Uri.parse("$base/suporte").buildUpon()
-                            .appendQueryParameter("app", "cademeucelular")
-                            .appendQueryParameter("nome", state.profile?.displayName.orEmpty())
-                            .appendQueryParameter("contato", state.profile?.email.orEmpty())
-                            .appendQueryParameter("meta", state.device?.deviceId.orEmpty())
-                            .build()
-                        runCatching {
-                            activity.startActivity(Intent(Intent.ACTION_VIEW, supportUri))
-                        }
-                    },
+                    onOpenSupport = openSupportPortal,
                     onSignOut = viewModel::signOut,
                 )
             }

@@ -135,6 +135,59 @@ class CadePreferences(context: Context) {
         get() = prefs.getLong("last_battery_heat_alert_ms", 0L)
         set(value) { prefs.edit { putLong("last_battery_heat_alert_ms", value) } }
 
+    // --- Botao do Panico / SOS (Emergencia com N contatos, SMS, WhatsApp, Ligacao e GPS) ---
+
+    var sosContactsSerialized: String
+        get() = prefs.getString("sos_contacts_serialized", "").orEmpty()
+        set(value) { prefs.edit { putString("sos_contacts_serialized", value) } }
+
+    var sosPresetId: String
+        get() = prefs.getString("sos_preset_id", SosPresetMessage.URGENT.id) ?: SosPresetMessage.URGENT.id
+        set(value) { prefs.edit { putString("sos_preset_id", value) } }
+
+    var sosCustomMessage: String
+        get() = prefs.getString("sos_custom_message", "").orEmpty()
+        set(value) { prefs.edit { putString("sos_custom_message", value) } }
+
+    var sosAutoSendSms: Boolean
+        get() = prefs.getBoolean("sos_auto_send_sms", true)
+        set(value) { prefs.edit { putBoolean("sos_auto_send_sms", value) } }
+
+    var sosAutoCallPrimary: Boolean
+        get() = prefs.getBoolean("sos_auto_call_primary", true)
+        set(value) { prefs.edit { putBoolean("sos_auto_call_primary", value) } }
+
+    var sosActivateLostMode: Boolean
+        get() = prefs.getBoolean("sos_activate_lost_mode", true)
+        set(value) { prefs.edit { putBoolean("sos_activate_lost_mode", value) } }
+
+    var sosPlaySiren: Boolean
+        get() = prefs.getBoolean("sos_play_siren", false)
+        set(value) { prefs.edit { putBoolean("sos_play_siren", value) } }
+
+    fun loadSosConfig(): SosConfig = SosConfig(
+        contacts = SosEmergencyEngine.deserializeContacts(sosContactsSerialized),
+        selectedPresetId = sosPresetId,
+        customMessage = sosCustomMessage,
+        autoSendSms = sosAutoSendSms,
+        autoCallPrimary = sosAutoCallPrimary,
+        activateLostMode = sosActivateLostMode,
+        playSiren = sosPlaySiren,
+    )
+
+    fun saveSosConfig(config: SosConfig) {
+        val normalizedContacts = SosEmergencyEngine.normalizeContacts(config.contacts)
+        prefs.edit {
+            putString("sos_contacts_serialized", SosEmergencyEngine.serializeContacts(normalizedContacts))
+            putString("sos_preset_id", config.selectedPresetId)
+            putString("sos_custom_message", config.customMessage.trim().take(280))
+            putBoolean("sos_auto_send_sms", config.autoSendSms)
+            putBoolean("sos_auto_call_primary", config.autoCallPrimary)
+            putBoolean("sos_activate_lost_mode", config.activateLostMode)
+            putBoolean("sos_play_siren", config.playSiren)
+        }
+    }
+
     fun setLocalTriggerPin(rawPin: String): Boolean {
         val clean = rawPin.trim()
         if (!LocalTriggerParser.isValidPin(clean)) return false

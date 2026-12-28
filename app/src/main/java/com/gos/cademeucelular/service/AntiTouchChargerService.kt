@@ -184,7 +184,7 @@ class AntiTouchChargerService : Service(), SensorEventListener {
         )
 
         return NotificationCompat.Builder(this, CadeApplication.CHANNEL_SENSORS)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle("Modo Nao Mexa ativo ($modes)")
             .setContentText("A sirene disparara se desconectarem ou moverem o celular.")
             .setOngoing(true)
