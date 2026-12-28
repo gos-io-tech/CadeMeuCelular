@@ -1,4 +1,4 @@
-const CACHE_NAME = "cmc-pwa-v3";
+const CACHE_NAME = "cmc-pwa-v4";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
@@ -12,7 +12,16 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("fetch", (event) => {
-  if (event.request.method !== "GET" || event.request.url.includes("/api/")) return;
+  const url = event.request.url;
+  if (
+    event.request.method !== "GET" ||
+    url.includes("/api/") ||
+    url.includes("/baixar") ||
+    url.includes("/download") ||
+    url.toLowerCase().endsWith(".apk")
+  ) {
+    return;
+  }
   event.respondWith(
     fetch(event.request).catch(() => caches.match(event.request)),
   );

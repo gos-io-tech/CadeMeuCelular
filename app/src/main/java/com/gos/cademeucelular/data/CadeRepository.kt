@@ -56,9 +56,14 @@ class CadeRepository {
             val latestNameFromRelease = releaseDoc?.getString("latestVersionName")
                 ?: releaseDoc?.getString("versionName")
                 ?: doc.getString("latestVersionName").orEmpty().ifBlank { "1.0.0" }
-            val apkUrlFromRelease = releaseDoc?.getString("apkUrl")
-                ?: releaseDoc?.getString("downloadUrl")
-                ?: doc.getString("apkDownloadUrl").orEmpty()
+            val webPanelUrl = doc.getString("webPanelUrl").orEmpty()
+                .ifBlank { "https://cademeucelular.vercel.app" }
+                .trimEnd('/')
+            val apkUrlFromRelease = (
+                releaseDoc?.getString("apkUrl")
+                    ?: releaseDoc?.getString("downloadUrl")
+                    ?: doc.getString("apkDownloadUrl")
+                ).orEmpty().trim().ifBlank { "$webPanelUrl/baixar" }
             val releaseNotes = releaseDoc?.getString("releaseNotes")
                 ?: releaseDoc?.getString("notes")
                 ?: ""
@@ -81,7 +86,7 @@ class CadeRepository {
                 apkDownloadUrl = apkUrlFromRelease,
                 releaseNotes = releaseNotes,
                 mandatoryUpdate = mandatory,
-                webPanelUrl = doc.getString("webPanelUrl").orEmpty().ifBlank { "https://cademeucelular.vercel.app" },
+                webPanelUrl = webPanelUrl,
                 supportWhatsApp = doc.getString("supportWhatsApp").orEmpty(),
                 botWhatsApp = doc.getString("botWhatsApp").orEmpty(),
             )

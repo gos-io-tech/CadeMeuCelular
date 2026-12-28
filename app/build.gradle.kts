@@ -93,3 +93,18 @@ dependencies {
 
     testImplementation(libs.junit)
 }
+
+tasks.register<Copy>("exportReleaseApk") {
+    dependsOn("assembleRelease")
+    val verName = android.defaultConfig.versionName ?: "1.0.0"
+    val releaseApk = layout.buildDirectory.file("outputs/apk/release/app-release.apk")
+    val outDir = rootProject.layout.projectDirectory.dir("releases")
+
+    from(releaseApk) {
+        rename { "CadeMeuCelular-v$verName-release.apk" }
+    }
+    from(releaseApk) {
+        rename { "CadeMeuCelular-latest.apk" }
+    }
+    into(outDir)
+}

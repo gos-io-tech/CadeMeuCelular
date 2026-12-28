@@ -906,22 +906,23 @@ private fun shareAppViaWhatsApp(
     activity: MainActivity,
     config: com.gos.cademeucelular.data.AppConfig,
 ) {
-    val downloadLink = config.apkDownloadUrl.ifBlank {
-        config.webPanelUrl.ifBlank { "https://cademeucelular.vercel.app" }
-    }
-    val panelLink = config.webPanelUrl.ifBlank { "https://cademeucelular.vercel.app" }
+    val panelLink = config.webPanelUrl
+        .ifBlank { "https://cademeucelular.vercel.app" }
+        .trimEnd('/')
+    // Usa sempre a rota permanente /baixar para que links antigos no WhatsApp
+    // continuem entregando automaticamente a versao mais recente do APK.
+    val downloadLink = "$panelLink/baixar"
     val message = buildString {
-        appendLine("📱 *Cadê Meu Celular?* — Proteção Anti-Roubo + Limpeza Inteligente")
+        appendLine("📱 *Cadê Meu Celular?* — Proteção Anti-Roubo + SOS + Limpeza")
         appendLine()
         appendLine("🔊 Faz o celular tocar no volume MÁXIMO mesmo no silencioso (pela Web, por SMS sem internet, pelo WhatsApp ou batendo palmas!)")
+        appendLine("🆘 Botão do Pânico SOS (liga e envia localização no WhatsApp para contatos de emergência)")
         appendLine("📍 Localiza no Google Maps + Modo Perdido + Alarme de carregador com PIN")
         appendLine("🧹 Limpa Galeria, Apps esquecidos, Arquivos mortos e SMS spam + Detector de golpes")
         appendLine()
         appendLine("🎁 7 dias grátis para testar!")
-        appendLine("🔗 Baixar / Acessar: $downloadLink")
-        if (downloadLink != panelLink) {
-            appendLine("🌐 Painel Web: $panelLink")
-        }
+        appendLine("⬇️ Baixar última versão (Android): $downloadLink")
+        appendLine("🌐 Painel Web: $panelLink")
     }
 
     val waPackages = listOf("com.whatsapp", "com.whatsapp.w4b")

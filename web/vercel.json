@@ -10,6 +10,12 @@
       ]
     },
     {
+      "source": "/(baixar|download|baixar\\.apk)",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store, no-cache, must-revalidate, max-age=0" }
+      ]
+    },
+    {
       "source": "/(.*)",
       "headers": [
         { "key": "X-Frame-Options", "value": "DENY" },
@@ -30,6 +36,9 @@
     }
   ],
   "rewrites": [
-    { "source": "/ajuda", "destination": "/suporte" }
+    { "source": "/ajuda", "destination": "/suporte" },
+    { "source": "/baixar", "destination": "/api/download" },
+    { "source": "/download", "destination": "/api/download" },
+    { "source": "/baixar.apk", "destination": "/api/download" }
   ]
 }

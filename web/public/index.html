@@ -173,6 +173,7 @@
       </div>
     </div>
     <div style="display:flex;gap:8px;align-items:center;">
+      <a href="/baixar" class="btn btn-primary btn-sm" style="text-decoration:none;">⬇️ Baixar App</a>
       <button id="btnHelpTop" type="button" class="btn btn-ghost btn-sm" style="border-color:rgba(34,211,238,.45);color:var(--cyan);">❓ Ajuda</button>
       <div id="topActions" class="hidden" style="display:flex;gap:8px;align-items:center;">
         <button id="btnLogout" class="btn btn-ghost btn-sm">Sair</button>
@@ -197,6 +198,17 @@
       <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:12px;">
         <button id="btnForgot" type="button" class="btn btn-ghost btn-sm">Esqueci minha senha</button>
         <button id="btnHelpLogin" type="button" class="btn btn-ghost btn-sm" style="border-color:rgba(34,211,238,.45);color:var(--cyan);">📖 Guia de Funcionalidades</button>
+      </div>
+
+      <div style="margin-top:16px;padding:14px;border-radius:14px;background:rgba(16,185,129,.10);border:1px solid rgba(16,185,129,.35);">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+          <strong style="font-size:14px;color:var(--emerald);">📱 Ainda não instalou no celular?</strong>
+          <span id="latestReleaseBadge" class="pill pill-ok">Última versão disponível</span>
+        </div>
+        <p style="margin:0 0 10px;color:var(--muted);font-size:12px;line-height:1.5;">
+          Baixe sempre o APK oficial assinado mais recente (Android 8+ • 7 dias grátis para testar proteção anti-roubo, botão SOS, gatilhos WhatsApp/SMS e limpeza).
+        </p>
+        <a href="/baixar" class="btn btn-primary" style="text-decoration:none;">⬇️ Baixar CadêMeuCelular (Última Versão)</a>
       </div>
     </section>
 
@@ -228,6 +240,9 @@
 
         <div id="noDeviceBox" class="hidden" style="color:var(--muted);font-size:13px;">
           Nenhum smartphone sincronizado ainda. Instale o app <strong>CadeMeuCelular</strong> no celular e faca login com esta mesma conta.
+          <div style="margin-top:10px;">
+            <a href="/baixar" class="btn btn-primary btn-sm" style="text-decoration:none;">⬇️ Baixar App Android (Última Versão)</a>
+          </div>
         </div>
 
         <div id="deviceMeta" class="hidden">
@@ -1156,6 +1171,17 @@
         renderSelectedDevice();
       });
     });
+
+    // Atualiza o selo da versao mais recente sem usar cache
+    fetch("/api/download?format=json", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const badge = $("latestReleaseBadge");
+        if (badge && data && data.versionName) {
+          badge.textContent = `Versão mais recente: v${data.versionName}`;
+        }
+      })
+      .catch(() => {});
   </script>
 </body>
 </html>

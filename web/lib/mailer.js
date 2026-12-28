@@ -25,6 +25,7 @@ function buildRescueKitEmail({ displayName, email, panelUrl = "https://cademeuce
   const safeEmail = escapeHtml(cleanEmail);
   const loginLink = `${cleanPanel}/?email=${encodeURIComponent(cleanEmail)}`;
   const resetLink = `${cleanPanel}/?email=${encodeURIComponent(cleanEmail)}#recuperar`;
+  const downloadLink = `${cleanPanel}/baixar`;
 
   const subject = "Kit de Resgate — Cadê Meu Celular? (Guarde este e-mail)";
 
@@ -34,6 +35,7 @@ function buildRescueKitEmail({ displayName, email, panelUrl = "https://cademeuce
     "Sua proteção no Cadê Meu Celular? está ativa. Guarde este e-mail — ele facilita encontrar ou bloquear seu celular a partir de qualquer computador ou celular de um amigo.",
     "",
     `Painel de Resgate Web: ${loginLink}`,
+    `Download da versão mais recente (Android): ${downloadLink}`,
     `Seu e-mail de acesso: ${cleanEmail}`,
     "",
     "Esqueceu a senha na hora do desespero?",
@@ -121,6 +123,11 @@ function buildRescueKitEmail({ displayName, email, panelUrl = "https://cademeuce
               </div>
 
               <div style="margin-top:20px;padding:12px 14px;background:#0f172a;border-radius:10px;border:1px solid #1e293b;font-size:12px;line-height:1.5;color:#94a3b8;">
+                <strong style="color:#e2e8f0;">Reinstalar em um novo celular (sempre a vers&atilde;o mais recente):</strong><br/>
+                <a href="${escapeHtml(downloadLink)}" style="color:#34d399;font-weight:700;">${escapeHtml(downloadLink)}</a>
+              </div>
+
+              <div style="margin-top:12px;padding:12px 14px;background:#0f172a;border-radius:10px;border:1px solid #1e293b;font-size:12px;line-height:1.5;color:#94a3b8;">
                 <strong style="color:#e2e8f0;">Planos Pix diretos (ap&oacute;s os 7 dias gr&aacute;tis):</strong><br/>
                 A&ccedil;&atilde;o &Uacute;nica (validade 24h): R$ 20 &bull; Individual (1 ano): R$ 50 &bull; Familiar (3 contas / 1 ano): R$ 70.
               </div>
@@ -138,7 +145,7 @@ function buildRescueKitEmail({ displayName, email, panelUrl = "https://cademeuce
 </body>
 </html>`;
 
-  return { subject, text, html, loginLink, resetLink };
+  return { subject, text, html, loginLink, resetLink, downloadLink };
 }
 
 function resolveEmailProvider(env = process.env) {

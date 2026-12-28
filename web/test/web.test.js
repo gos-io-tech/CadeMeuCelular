@@ -430,6 +430,78 @@ test("PLAN_CATALOG exposes 24h (R$20), Individual (R$50), and Familiar 3 contas 
   assert.equal(brCode.includes("br.gov.bcb.pix"), true);
 });
 
+const {
+  DEFAULT_GITHUB_RAW_APK_URL,
+  isSafeDownloadUrl,
+  extractApkFromGithubRelease,
+  resolveLatestApkRelease,
+} = require("../lib/releaseResolver");
+
+test("releaseResolver prioritizes Firestore, prevents self-redirect loops, and falls back to GitHub Release then main latest APK", async () => {
+  assert.equal(isSafeDownloadUrl("https://cademeucelular.vercel.app/baixar", "cademeucelular.vercel.app"), false);
+  assert.equal(isSafeDownloadUrl("https://cademeucelular.vercel.app/download", "cademeucelular.vercel.app"), false);
+  assert.equal(isSafeDownloadUrl("http://insecure.example.com/app.apk"), false);
+  assert.equal(isSafeDownloadUrl(DEFAULT_GITHUB_RAW_APK_URL, "cademeucelular.vercel.app"), true);
+
+  // 1. Firestore valid URL wins
+  const fromFs = await resolveLatestApkRelease({
+    readFirestoreDocs: async () => ({
+      releaseDoc: {
+        apkUrl: "https://github.com/gos-io-tech/CadeMeuCelular/releases/download/v1.2.0/CadeMeuCelular-v1.2.0.apk",
+        latestVersionName: "1.2.0",
+        latestVersionCode: 3,
+      },
+      appDoc: null,
+    }),
+    fetchGithubLatest: async () => {
+      throw new Error("should not call github when firestore has valid apkUrl");
+    },
+    requestHost: "cademeucelular.vercel.app",
+  });
+  assert.equal(fromFs.source, "firestore");
+  assert.equal(fromFs.versionName, "1.2.0");
+  assert.equal(fromFs.versionCode, 3);
+
+  // 2. Self-redirect loop in Firestore skips safely to GitHub Release
+  const fromGhRelease = await resolveLatestApkRelease({
+    readFirestoreDocs: async () => ({
+      releaseDoc: {
+        apkUrl: "https://cademeucelular.vercel.app/baixar",
+        latestVersionName: "1.3.0",
+      },
+      appDoc: null,
+    }),
+    fetchGithubLatest: async () => ({
+      tag_name: "v1.3.0",
+      body: "Novidades SOS",
+      assets: [
+        { name: "checksums.txt", browser_download_url: "https://example.com/checksums.txt" },
+        {
+          name: "CadeMeuCelular-v1.3.0-release.apk",
+          size: 12345678,
+          browser_download_url: "https://github.com/gos-io-tech/CadeMeuCelular/releases/download/v1.3.0/CadeMeuCelular-v1.3.0-release.apk",
+        },
+      ],
+    }),
+    requestHost: "cademeucelular.vercel.app",
+  });
+  assert.equal(fromGhRelease.source, "github_release");
+  assert.equal(fromGhRelease.versionName, "1.3.0");
+  assert.match(fromGhRelease.url, /v1\.3\.0-release\.apk$/);
+
+  // 3. When Firestore & GitHub Releases are empty, falls back to canonical latest APK in main
+  const fromMain = await resolveLatestApkRelease({
+    readFirestoreDocs: async () => ({ releaseDoc: null, appDoc: null }),
+    fetchGithubLatest: async () => null,
+    requestHost: "cademeucelular.vercel.app",
+  });
+  assert.equal(fromMain.source, "github_main");
+  assert.equal(fromMain.url, DEFAULT_GITHUB_RAW_APK_URL);
+
+  assert.equal(extractApkFromGithubRelease({ assets: [] }), null);
+});
+
+
 
 
 
