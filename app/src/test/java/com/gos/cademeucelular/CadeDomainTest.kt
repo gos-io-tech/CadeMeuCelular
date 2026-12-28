@@ -141,6 +141,17 @@ class CadeDomainTest {
         assertEquals("4829", grouped?.pin)
         assertEquals("Devolva por favor", grouped?.payloadMessage)
 
+        // WhatsApp com marcadores Unicode invisiveis (LTR/RTL/NBSP), negrito ou dois-pontos colados
+        val waUnicode = com.gos.cademeucelular.data.LocalTriggerParser.parse(
+            "\u200E+55 35 99828-1406:\u00A0\u200ECadeMeuCelular_bip_2203\u200E",
+        )
+        assertEquals(RemoteCommandType.RING_ALARM, waUnicode?.type)
+        assertEquals("2203", waUnicode?.pin)
+
+        val waBold = com.gos.cademeucelular.data.LocalTriggerParser.parse("*CadeMeuCelular_bip_2203*")
+        assertEquals(RemoteCommandType.RING_ALARM, waBold?.type)
+        assertEquals("2203", waBold?.pin)
+
         // Conversas normais sem prefixo ou comandos invalidos devem ser ignorados
         assertNull(com.gos.cademeucelular.data.LocalTriggerParser.parse("Oi, cade meu celular?"))
         assertNull(com.gos.cademeucelular.data.LocalTriggerParser.parse("bip 4829"))

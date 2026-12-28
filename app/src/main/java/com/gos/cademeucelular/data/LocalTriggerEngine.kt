@@ -71,8 +71,10 @@ object LocalTriggerParser {
         "tela" to (RemoteCommandType.SHOW_MESSAGE to false),
     )
 
+    private val INVISIBLE_CHARS_REGEX = Regex("[\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u2069\\uFEFF]")
+
     private val HEADER_REGEX = Regex(
-        pattern = """(?i)(?:^|[\s\n])(cademeucelular|cmc)[\s_:\-/]+([a-zA-ZÀ-ÿ]+)[\s_:\-/]+(\d{4,8})(?:[\s_:\-/]+(.+))?$""",
+        pattern = """(?i)(?:^|[\s\n:;•\-—*`~"'(\[])(cademeucelular|cmc)[\s_:\-/]+([a-zA-ZÀ-ÿ]+)[\s_:\-/]+(\d{4,8})(?:[\s_:\-/]+(.+))?$""",
     )
 
     fun isValidPin(pin: String): Boolean = pin.trim().matches(Regex("^\\d{4,8}$"))
@@ -99,11 +101,13 @@ object LocalTriggerParser {
     }
 
     fun parse(rawText: String?): ParsedLocalCommand? {
-        val text = rawText?.trim().orEmpty()
-        if (text.length < 10) return null
+        val cleanedText = sanitizeNotificationText(rawText)
+        if (cleanedText.length < 10) return null
 
-        // Procura por linha para suportar notificacoes agrupadas do WhatsApp (varias mensagens)
-        val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        // Procura por linha (da mais recente para a mais antiga) para suportar notificacoes agrupadas do WhatsApp
+        val lines = cleanedText.lines()
+            .map { it.trim().trim('*', '~', '`', '"', '\'') }
+            .filter { it.isNotEmpty() }
         for (line in lines.asReversed()) {
             val match = HEADER_REGEX.find(line) ?: continue
             val prefix = normalizeWord(match.groupValues[1])
@@ -114,7 +118,7 @@ object LocalTriggerParser {
             val pin = match.groupValues[3].trim()
             if (!isValidPin(pin)) continue
 
-            val extraMessage = match.groupValues.getOrNull(4)?.trim().orEmpty().take(240)
+            val extraMessage = match.groupValues.getOrNull(4)?.trim()?.trim('*', '~', '`').orEmpty().take(240)
             if (actionPair.first == RemoteCommandType.SHOW_MESSAGE && extraMessage.isBlank()) {
                 continue
             }
@@ -127,6 +131,14 @@ object LocalTriggerParser {
             )
         }
         return null
+    }
+
+    private fun sanitizeNotificationText(raw: String?): String {
+        if (raw.isNullOrBlank()) return ""
+        return raw
+            .replace(INVISIBLE_CHARS_REGEX, "")
+            .replace('\u00A0', ' ')
+            .trim()
     }
 
     private fun normalizeWord(input: String): String {

@@ -93,6 +93,9 @@ data class DirectTriggerState(
     val smsTriggerEnabled: Boolean = false,
     val whatsappLocalTriggerEnabled: Boolean = false,
     val hasLocalTriggerPin: Boolean = false,
+    val savedLocalPin: String = "",
+    val isWhatsAppListenerConnected: Boolean = false,
+    val lastWhatsAppDebugEvent: String = "",
     val clapDetectorEnabled: Boolean = false,
     val clapOnlyOnWifi: Boolean = false,
     val clapSensitivity: Int = 2,
@@ -182,6 +185,22 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             AntiTouchChargerService.isRunning.collect { running ->
                 _uiState.update { it.copy(directTriggers = it.directTriggers.copy(isAntiTouchRunning = running)) }
+            }
+        }
+        viewModelScope.launch {
+            WhatsAppNotificationListener.isConnected.collect { connected ->
+                _uiState.update {
+                    it.copy(directTriggers = it.directTriggers.copy(isWhatsAppListenerConnected = connected))
+                }
+            }
+        }
+        viewModelScope.launch {
+            WhatsAppNotificationListener.lastDebugEvent.collect { debugMsg ->
+                if (debugMsg.isNotBlank()) {
+                    _uiState.update {
+                        it.copy(directTriggers = it.directTriggers.copy(lastWhatsAppDebugEvent = debugMsg))
+                    }
+                }
             }
         }
         viewModelScope.launch {
@@ -296,16 +315,24 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
                 sosConfig = prefs.loadSosConfig(),
             )
         }
+        if (hasNotifAccess && prefs.whatsappLocalTriggerEnabled && !WhatsAppNotificationListener.isConnected.value) {
+            WhatsAppNotificationListener.requestRebindIfEnabled(appContext)
+        }
         refreshDirectTriggerState()
     }
 
     private fun refreshDirectTriggerState() {
+        val latestDebug = WhatsAppNotificationListener.lastDebugEvent.value
+            .ifBlank { prefs.lastWhatsAppTriggerDebug }
         _uiState.update {
             it.copy(
                 directTriggers = DirectTriggerState(
                     smsTriggerEnabled = prefs.smsTriggerEnabled,
                     whatsappLocalTriggerEnabled = prefs.whatsappLocalTriggerEnabled,
                     hasLocalTriggerPin = prefs.hasLocalTriggerPin,
+                    savedLocalPin = prefs.localTriggerPinDisplay,
+                    isWhatsAppListenerConnected = WhatsAppNotificationListener.isConnected.value,
+                    lastWhatsAppDebugEvent = latestDebug,
                     clapDetectorEnabled = prefs.clapDetectorEnabled,
                     clapOnlyOnWifi = prefs.clapOnlyOnWifi,
                     clapSensitivity = prefs.clapSensitivity,
@@ -315,6 +342,26 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
                     antiTouchMotionEnabled = prefs.antiTouchMotionEnabled,
                     isAntiTouchRunning = AntiTouchChargerService.isRunning.value,
                 ),
+            )
+        }
+    }
+
+    fun rebindWhatsAppListener() {
+        if (!WhatsAppNotificationListener.isEnabled(appContext)) {
+            _uiState.update {
+                it.copy(errorMessage = "Ative primeiro o 'Acesso a notificações' nas Configurações do Android.")
+            }
+            return
+        }
+        val requested = WhatsAppNotificationListener.requestRebindIfEnabled(appContext)
+        refreshPermissions()
+        _uiState.update {
+            it.copy(
+                statusMessage = if (requested) {
+                    "Reconexão do ouvinte WhatsApp solicitada ao Android! Se continuar desconectado, desative e ative a chave em Acesso a Notificações."
+                } else {
+                    "Não foi possível reconectar automaticamente. Desative e ative novamente em Acesso a Notificações."
+                },
             )
         }
     }
@@ -600,6 +647,9 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
         }
         prefs.smsTriggerEnabled = smsEnabled
         prefs.whatsappLocalTriggerEnabled = whatsappLocalEnabled
+        if (whatsappLocalEnabled) {
+            WhatsAppNotificationListener.requestRebindIfEnabled(appContext)
+        }
         refreshPermissions()
 
         val perms = _uiState.value.permissions

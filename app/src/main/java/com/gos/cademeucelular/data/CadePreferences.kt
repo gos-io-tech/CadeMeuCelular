@@ -73,6 +73,15 @@ class CadePreferences(context: Context) {
         get() = prefs.getString("local_trigger_pin_hash", "") ?: ""
         set(value) { prefs.edit { putString("local_trigger_pin_hash", value) } }
 
+    /** PIN em texto claro armazenado apenas localmente para exibir as frases reais de comando na UI. */
+    var localTriggerPinDisplay: String
+        get() = prefs.getString("local_trigger_pin_display", "") ?: ""
+        set(value) { prefs.edit { putString("local_trigger_pin_display", value.trim()) } }
+
+    var lastWhatsAppTriggerDebug: String
+        get() = prefs.getString("last_wa_trigger_debug", "") ?: ""
+        set(value) { prefs.edit { putString("last_wa_trigger_debug", value.take(220)) } }
+
     val hasLocalTriggerPin: Boolean
         get() = localTriggerPinHash.length == 64
 
@@ -193,6 +202,7 @@ class CadePreferences(context: Context) {
         if (!LocalTriggerParser.isValidPin(clean)) return false
         val salt = localTriggerPinSalt
         localTriggerPinHash = LocalTriggerParser.hashPin(salt, clean)
+        localTriggerPinDisplay = clean
         resetLocalTriggerRateLimit()
         return true
     }

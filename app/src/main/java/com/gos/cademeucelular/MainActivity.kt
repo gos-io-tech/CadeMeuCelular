@@ -778,6 +778,7 @@ private fun CadeAppShell(
                             activity.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                         }
                     },
+                    onRebindWhatsAppListener = viewModel::rebindWhatsAppListener,
                     onOpenAppDetailsSettings = {
                         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                             data = Uri.parse("package:${activity.packageName}")

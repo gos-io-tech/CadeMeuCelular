@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.Fingerprint
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
@@ -50,10 +52,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gos.cademeucelular.CadeUiState
@@ -74,6 +78,7 @@ fun VaultScreen(
     onSaveDirectTriggers: (smsEnabled: Boolean, whatsappLocalEnabled: Boolean, pin: String) -> Unit,
     onRequestSmsPermission: () -> Unit,
     onOpenNotificationAccessSettings: () -> Unit,
+    onRebindWhatsAppListener: () -> Unit,
     onOpenAppDetailsSettings: () -> Unit,
     onPickInvoicePhoto: () -> Unit,
     onShareInvoicePhoto: () -> Unit,
@@ -87,6 +92,7 @@ fun VaultScreen(
     autoDetectedImei: String = "",
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     var alias by remember { mutableStateOf("") }
     var imei by remember { mutableStateOf("") }
     var invoice by remember { mutableStateOf("") }
@@ -95,7 +101,7 @@ fun VaultScreen(
 
     var smsEnabled by remember { mutableStateOf(state.directTriggers.smsTriggerEnabled) }
     var waLocalEnabled by remember { mutableStateOf(state.directTriggers.whatsappLocalTriggerEnabled) }
-    var localPin by remember { mutableStateOf("") }
+    var localPin by remember { mutableStateOf(state.directTriggers.savedLocalPin) }
 
     LaunchedEffect(state.device?.deviceId, state.profile?.uid) {
         alias = state.device?.alias.orEmpty().ifBlank { state.snapshot?.alias.orEmpty() }
@@ -114,9 +120,13 @@ fun VaultScreen(
     LaunchedEffect(
         state.directTriggers.smsTriggerEnabled,
         state.directTriggers.whatsappLocalTriggerEnabled,
+        state.directTriggers.savedLocalPin,
     ) {
         smsEnabled = state.directTriggers.smsTriggerEnabled
         waLocalEnabled = state.directTriggers.whatsappLocalTriggerEnabled
+        if (localPin.isBlank() && state.directTriggers.savedLocalPin.isNotBlank()) {
+            localPin = state.directTriggers.savedLocalPin
+        }
     }
 
     val snap = state.snapshot
@@ -250,6 +260,8 @@ fun VaultScreen(
                                 ),
                             )
                         }
+                        val waReady = state.permissions.hasNotificationAccess && state.directTriggers.isWhatsAppListenerConnected
+                        val waNeedsRebind = state.permissions.hasNotificationAccess && !state.directTriggers.isWhatsAppListenerConnected
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -258,16 +270,21 @@ fun VaultScreen(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f),
                             ) {
                                 Icon(
-                                    imageVector = if (state.permissions.hasNotificationAccess) Icons.Default.CheckCircle else Icons.Default.NotificationsActive,
+                                    imageVector = if (waReady) Icons.Default.CheckCircle else Icons.Default.NotificationsActive,
                                     contentDescription = null,
-                                    tint = if (state.permissions.hasNotificationAccess) EmeraldPrimary else AmberWarn,
+                                    tint = if (waReady) EmeraldPrimary else AmberWarn,
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Text(
-                                    text = if (state.permissions.hasNotificationAccess) "Acesso a notificacoes ativo" else "Acesso a notificacoes pendente",
-                                    color = if (state.permissions.hasNotificationAccess) EmeraldPrimary else AmberWarn,
+                                    text = when {
+                                        waReady -> "Ouvinte WhatsApp conectado e ativo"
+                                        waNeedsRebind -> "Permissão ativa, mas ouvinte desconectado"
+                                        else -> "Acesso a notificações pendente"
+                                    },
+                                    color = if (waReady) EmeraldPrimary else AmberWarn,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                 )
@@ -276,6 +293,41 @@ fun VaultScreen(
                                 TextButton(onClick = onOpenNotificationAccessSettings) {
                                     Text("Ativar", color = CyanAccent, fontWeight = FontWeight.Bold)
                                 }
+                            } else if (waNeedsRebind) {
+                                TextButton(onClick = onRebindWhatsAppListener) {
+                                    Icon(Icons.Default.Refresh, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.size(4.dp))
+                                    Text("Reconectar", color = CyanAccent, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        if (waNeedsRebind) {
+                            Text(
+                                text = "Após instalar/atualizar o APK, o Android pode pausar o ouvinte. Toque em 'Reconectar' ou desative e reative o CadêMeuCelular em Acesso a Notificações.",
+                                color = AmberWarn,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                            )
+                            TextButton(onClick = onOpenNotificationAccessSettings) {
+                                Text("Abrir Acesso a Notificações", color = CyanAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        if (state.directTriggers.lastWhatsAppDebugEvent.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = BgCard,
+                                border = BorderStroke(1.dp, BorderSubtle),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = "Último evento WhatsApp: ${state.directTriggers.lastWhatsAppDebugEvent}",
+                                    color = CyanAccent,
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp,
+                                    modifier = Modifier.padding(8.dp),
+                                )
                             }
                         }
 
@@ -299,25 +351,114 @@ fun VaultScreen(
                     }
                 }
 
-                // PIN secreto local (100% offline)
+                // PIN visivel (sem mascara) para facilitar conferir e enviar a frase real
                 OutlinedTextField(
                     value = localPin,
                     onValueChange = { input -> localPin = input.filter { it.isDigit() }.take(8) },
                     label = {
                         Text(
                             if (state.directTriggers.hasLocalTriggerPin) {
-                                "PIN secreto (ja configurado — digite para alterar)"
+                                "Seu PIN de comando (4 a 8 dígitos)"
                             } else {
-                                "PIN secreto (4 a 8 digitos)"
+                                "Defina um PIN (4 a 8 dígitos)"
                             },
                         )
                     },
-                    placeholder = { Text("Ex: 4829") },
+                    placeholder = { Text("Ex: 2203") },
                     singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                 )
+
+                val displayPin = localPin.trim().ifBlank { state.directTriggers.savedLocalPin }.ifBlank { "SEUPIN" }
+                val hasVisibleRealPin = displayPin != "SEUPIN"
+                val bipPhrase = "CadeMeuCelular_bip_$displayPin"
+                val gpsPhrase = "CadeMeuCelular_gps_$displayPin"
+                val lostPhrase = "CadeMeuCelular_perdido_$displayPin"
+                val stopPhrase = "CadeMeuCelular_parar_$displayPin"
+                val lockPhrase = "CadeMeuCelular_bloquear_$displayPin"
+                val foundPhrase = "CadeMeuCelular_achei_$displayPin"
+                val msgPhrase = "CadeMeuCelular_msg_$displayPin"
+
+                // Card em destaque com a frase REAL de disparo do bip
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = EmeraldPrimary.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (hasVisibleRealPin) {
+                                "Frase real para fazer este celular tocar (WhatsApp ou SMS):"
+                            } else {
+                                "Digite seu PIN acima para ver a frase real de disparo:"
+                            },
+                            color = EmeraldPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = BgCard,
+                            border = BorderStroke(1.dp, BorderSubtle),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = bipPhrase,
+                                color = TextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(bipPhrase))
+                                    onNotify("Frase '$bipPhrase' copiada!")
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.size(4.dp))
+                                Text("Copiar frase", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val guideText = buildString {
+                                        appendLine("Comandos do meu CadêMeuCelular (envie por WhatsApp ou SMS para este número se eu perder o aparelho):")
+                                        appendLine("• Tocar sirene: $bipPhrase")
+                                        appendLine("• Ver localização GPS: $gpsPhrase")
+                                        appendLine("• Modo Perdido: $lostPhrase")
+                                        appendLine("• Parar sirene: $stopPhrase")
+                                    }
+                                    onShareEmergencyKit(guideText)
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.size(4.dp))
+                                Text("Enviar familiar", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Text(
+                            text = "Como testar no WhatsApp: salve abaixo, saia do WhatsApp (ou bloqueie a tela) e peça para OUTRO número enviar '$bipPhrase'. Mensagens enviadas para você mesmo ou com o chat aberto não geram notificação.",
+                            color = TextSecondary,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                        )
+                    }
+                }
 
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -328,16 +469,16 @@ fun VaultScreen(
                         modifier = Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Text("Comandos aceitos (por SMS ou WhatsApp pessoal):", color = CyanAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("Todos os comandos prontos (SMS ou WhatsApp):", color = CyanAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            text = "• CadeMeuCelular_bip_PIN — Sirene maxima + lanterna\n" +
-                                "• CadeMeuCelular_gps_PIN — Responde Google Maps + bateria\n" +
-                                "• CadeMeuCelular_perdido_PIN — Modo Perdido + tela de alerta\n" +
-                                "• CadeMeuCelular_parar_PIN — Silencia a sirene\n" +
-                                "• CadeMeuCelular_bloquear_PIN — Trava a tela na hora\n" +
-                                "• CadeMeuCelular_achei_PIN — Encerra Modo Perdido\n" +
-                                "• CadeMeuCelular_msg_PIN texto — Exibe mensagem na tela\n" +
-                                "(Tambem aceita prefixo curto CMC_bip_PIN)",
+                            text = "• $bipPhrase — Sirene máxima + lanterna\n" +
+                                "• $gpsPhrase — Responde Google Maps + bateria\n" +
+                                "• $lostPhrase — Modo Perdido + tela de alerta\n" +
+                                "• $stopPhrase — Silencia a sirene\n" +
+                                "• $lockPhrase — Trava a tela na hora\n" +
+                                "• $foundPhrase — Encerra Modo Perdido\n" +
+                                "• $msgPhrase texto — Exibe mensagem na tela\n" +
+                                "(Também aceita o prefixo curto CMC_bip_$displayPin)",
                             color = TextSecondary,
                             fontSize = 11.sp,
                             lineHeight = 16.sp,
@@ -348,7 +489,6 @@ fun VaultScreen(
                 Button(
                     onClick = {
                         onSaveDirectTriggers(smsEnabled, waLocalEnabled, localPin)
-                        localPin = ""
                     },
                     enabled = !state.isBusy,
                     colors = ButtonDefaults.buttonColors(
