@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -49,7 +50,9 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -110,6 +113,18 @@ fun DashboardScreen(
         mutableStateOf(!state.permissions.allGranted)
     }
     var clapOptionsExpanded by rememberSaveable { mutableStateOf(false) }
+    var showPermissionWizard by rememberSaveable { mutableStateOf(false) }
+
+    if (showPermissionWizard) {
+        PermissionWizardDialog(
+            state = state,
+            onRequestLocation = onRequestLocation,
+            onRequestBackgroundLocation = onRequestBackgroundLocation,
+            onRequestNotifications = onRequestNotifications,
+            onRequestDeviceAdmin = onRequestDeviceAdmin,
+            onDismiss = { showPermissionWizard = false },
+        )
+    }
 
     val heroAccent = when {
         isExpired -> CrimsonAlert
@@ -185,6 +200,8 @@ fun DashboardScreen(
         }
 
         // 2. Hero Card de Proteção & Validade da Licença
+        val needsPermissions = !isExpired && !state.permissions.allGranted
+
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = Color.Transparent,
@@ -206,20 +223,32 @@ fun DashboardScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (needsPermissions) {
+                                Modifier.clickable { showPermissionWizard = true }
+                            } else {
+                                Modifier
+                            },
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = heroAccent.copy(alpha = 0.18f),
-                        border = BorderStroke(1.dp, heroAccent.copy(alpha = 0.45f)),
+                        color = (if (needsPermissions && !isLostMode) AmberWarn else heroAccent).copy(alpha = 0.18f),
+                        border = BorderStroke(
+                            1.dp,
+                            (if (needsPermissions && !isLostMode) AmberWarn else heroAccent).copy(alpha = 0.45f),
+                        ),
                         modifier = Modifier.size(52.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = if (isExpired || isLostMode) Icons.Default.Warning else Icons.Default.Shield,
+                                imageVector = if (isExpired || isLostMode || needsPermissions) Icons.Default.Warning else Icons.Default.Shield,
                                 contentDescription = null,
-                                tint = heroAccent,
+                                tint = if (needsPermissions && !isLostMode) AmberWarn else heroAccent,
                                 modifier = Modifier.size(28.dp),
                             )
                         }
@@ -227,6 +256,28 @@ fun DashboardScreen(
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(heroTitle, color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
                         Text(heroSubtitle, color = TextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
+                    }
+                }
+
+                if (needsPermissions) {
+                    Button(
+                        onClick = { showPermissionWizard = true },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AmberWarn,
+                            contentColor = Color(0xFF2B1902),
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp),
+                    ) {
+                        Icon(Icons.Default.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(8.dp))
+                        Text(
+                            text = "Ativar permissões passo a passo (${state.permissions.completedCount}/4)",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.sp,
+                        )
                     }
                 }
 
@@ -1127,3 +1178,355 @@ private fun PermissionRow(
         }
     }
 }
+
+private data class PermissionWizardStep(
+    val shortLabel: String,
+    val title: String,
+    val description: String,
+    val guideSteps: List<String>,
+    val actionLabel: String,
+    val icon: ImageVector,
+    val granted: Boolean,
+    val onAction: () -> Unit,
+)
+
+@Composable
+private fun PermissionWizardDialog(
+    state: CadeUiState,
+    onRequestLocation: () -> Unit,
+    onRequestBackgroundLocation: () -> Unit,
+    onRequestNotifications: () -> Unit,
+    onRequestDeviceAdmin: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val perms = state.permissions
+    val steps = listOf(
+        PermissionWizardStep(
+            shortLabel = "GPS",
+            title = "1. Localização Precisa (GPS)",
+            description = "Necessária para localizar o celular no mapa e responder comandos de GPS.",
+            guideSteps = listOf(
+                "Toque em \"Permitir GPS\" abaixo.",
+                "Na janela do Android, escolha \"Durante o uso do app\".",
+            ),
+            actionLabel = "Permitir GPS",
+            icon = Icons.Default.GpsFixed,
+            granted = perms.hasFineLocation,
+            onAction = onRequestLocation,
+        ),
+        PermissionWizardStep(
+            shortLabel = "2º Plano",
+            title = "2. GPS em Segundo Plano",
+            description = "Permite rastrear no Modo Perdido mesmo com a tela bloqueada.",
+            guideSteps = if (!perms.hasFineLocation) {
+                listOf(
+                    "Primeiro ative o passo 1 (Localização GPS).",
+                    "Depois volte aqui para liberar o rastreio em segundo plano.",
+                )
+            } else {
+                listOf(
+                    "Toque em \"Abrir Localização\" abaixo.",
+                    "Na tela de Configurações do app, toque em Permissões → Localização.",
+                    "Selecione \"Permitir o tempo todo\".",
+                    "Volte para o CadêMeuCelular para continuar.",
+                )
+            },
+            actionLabel = if (perms.hasFineLocation) "Abrir Localização" else "Ativar GPS Primeiro",
+            icon = Icons.Default.Shield,
+            granted = perms.hasBackgroundLocation,
+            onAction = if (perms.hasFineLocation) onRequestBackgroundLocation else onRequestLocation,
+        ),
+        PermissionWizardStep(
+            shortLabel = "Alertas",
+            title = "3. Notificações e Alerta",
+            description = "Exibe a mensagem de celular perdido e alertas críticos de segurança.",
+            guideSteps = listOf(
+                "Toque em \"Permitir Notificações\" abaixo.",
+                "Toque em \"Permitir\" ou ative a chave de notificações e volte ao app.",
+            ),
+            actionLabel = "Permitir Notificações",
+            icon = Icons.Default.NotificationsActive,
+            granted = perms.hasNotifications,
+            onAction = onRequestNotifications,
+        ),
+        PermissionWizardStep(
+            shortLabel = "Bloqueio",
+            title = "4. Bloqueio Remoto (Admin)",
+            description = "Permite travar a tela à distância e detectar tentativas de senha errada.",
+            guideSteps = listOf(
+                "Toque em \"Ativar Bloqueio Remoto\" abaixo.",
+                "Na tela do sistema Android, role até o fim e toque em \"Ativar\".",
+            ),
+            actionLabel = "Ativar Bloqueio Remoto",
+            icon = Icons.Default.Lock,
+            granted = perms.hasDeviceAdmin,
+            onAction = onRequestDeviceAdmin,
+        ),
+    )
+
+    val initialIndex = steps.indexOfFirst { !it.granted }.coerceAtLeast(0)
+    var stepIndex by rememberSaveable { mutableIntStateOf(initialIndex) }
+
+    LaunchedEffect(
+        perms.hasFineLocation,
+        perms.hasBackgroundLocation,
+        perms.hasNotifications,
+        perms.hasDeviceAdmin,
+    ) {
+        if (stepIndex in steps.indices && steps[stepIndex].granted) {
+            val nextPending = steps.indexOfFirst { !it.granted }
+            if (nextPending >= 0) {
+                stepIndex = nextPending
+            }
+        }
+    }
+
+    val safeIndex = stepIndex.coerceIn(0, steps.lastIndex)
+    val currentStep = steps[safeIndex]
+
+    val nextOtherPendingIndex = ((safeIndex + 1) until steps.size)
+        .firstOrNull { !steps[it].granted }
+        ?: (0 until safeIndex).firstOrNull { !steps[it].granted }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = BgCard,
+        titleContentColor = TextPrimary,
+        textContentColor = TextSecondary,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = if (perms.allGranted) {
+                            "Blindagem Completa!"
+                        } else {
+                            "Assistente de Permissões"
+                        },
+                        color = if (perms.allGranted) EmeraldPrimary else TextPrimary,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 17.sp,
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = (if (perms.allGranted) EmeraldPrimary else AmberWarn).copy(alpha = 0.16f),
+                    ) {
+                        Text(
+                            text = "${perms.completedCount}/4",
+                            color = if (perms.allGranted) EmeraldPrimary else AmberWarn,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+
+                // Barra interativa com os 4 passos (permite pular ou revisar qualquer passo)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    steps.forEachIndexed { idx, step ->
+                        val isSelected = idx == safeIndex && !perms.allGranted
+                        val pillColor = when {
+                            step.granted -> EmeraldPrimary
+                            isSelected -> AmberWarn
+                            else -> BorderSubtle
+                        }
+                        Surface(
+                            onClick = { stepIndex = idx },
+                            shape = RoundedCornerShape(10.dp),
+                            color = pillColor.copy(alpha = if (isSelected) 0.22f else 0.12f),
+                            border = BorderStroke(
+                                width = if (isSelected) 1.5.dp else 1.dp,
+                                color = pillColor.copy(alpha = if (isSelected || step.granted) 0.75f else 0.45f),
+                            ),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(vertical = 6.dp, horizontal = 2.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                if (step.granted) {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = null,
+                                        tint = EmeraldPrimary,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                } else {
+                                    Text(
+                                        text = "${idx + 1}",
+                                        color = if (isSelected) AmberWarn else TextSecondary,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                                Text(
+                                    text = step.shortLabel,
+                                    color = when {
+                                        step.granted -> EmeraldPrimary
+                                        isSelected -> TextPrimary
+                                        else -> TextSecondary
+                                    },
+                                    fontSize = 10.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        text = {
+            if (perms.allGranted) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = EmeraldPrimary,
+                        modifier = Modifier.size(48.dp),
+                    )
+                    Text(
+                        text = "Todas as 4 permissões essenciais estão ativas. Seu celular já está blindado para rastreio, alertas e bloqueio remoto.",
+                        color = TextPrimary,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = (if (currentStep.granted) EmeraldPrimary else AmberWarn).copy(alpha = 0.16f),
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (currentStep.granted) Icons.Default.CheckCircle else currentStep.icon,
+                                    contentDescription = null,
+                                    tint = if (currentStep.granted) EmeraldPrimary else AmberWarn,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = currentStep.title,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                            )
+                            Text(
+                                text = if (currentStep.granted) "Já está ativa!" else "Pendente",
+                                color = if (currentStep.granted) EmeraldPrimary else AmberWarn,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = currentStep.description,
+                        color = TextSecondary,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                    )
+
+                    if (!currentStep.granted) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = BgCardElevated,
+                            border = BorderStroke(1.dp, BorderSubtle),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = "Como ativar este passo:",
+                                    color = CyanAccent,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                )
+                                currentStep.guideSteps.forEachIndexed { idx, line ->
+                                    Text(
+                                        text = "${idx + 1}. $line",
+                                        color = TextPrimary,
+                                        fontSize = 12.sp,
+                                        lineHeight = 17.sp,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (perms.allGranted) {
+                Button(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = EmeraldPrimary,
+                        contentColor = Color(0xFF042F2E),
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text("Concluir", fontWeight = FontWeight.ExtraBold)
+                }
+            } else if (currentStep.granted && nextOtherPendingIndex != null) {
+                Button(
+                    onClick = { stepIndex = nextOtherPendingIndex },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = EmeraldPrimary,
+                        contentColor = Color(0xFF042F2E),
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text("Próximo Passo", fontWeight = FontWeight.ExtraBold)
+                }
+            } else {
+                Button(
+                    onClick = currentStep.onAction,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AmberWarn,
+                        contentColor = Color(0xFF2B1902),
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(currentStep.actionLabel, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+        },
+        dismissButton = {
+            if (!perms.allGranted) {
+                if (nextOtherPendingIndex != null) {
+                    TextButton(onClick = { stepIndex = nextOtherPendingIndex }) {
+                        Text("Pular por enquanto", color = CyanAccent, fontWeight = FontWeight.SemiBold)
+                    }
+                } else {
+                    TextButton(onClick = onDismiss) {
+                        Text("Fechar", color = TextSecondary)
+                    }
+                }
+            }
+        },
+    )
+}
+

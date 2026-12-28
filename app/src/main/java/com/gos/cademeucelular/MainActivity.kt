@@ -137,11 +137,55 @@ private fun CadeAppShell(
     var selectedTab by rememberSaveable { mutableIntStateOf(initialTab) }
     var pendingTrashBatch by remember { mutableStateOf<List<GalleryMediaItem>>(emptyList()) }
 
+    var pendingPermissionSettingsFallback by remember { mutableStateOf(false) }
+
+    val openAppPermissionSettings: (String, Boolean) -> Unit = { hint, openNotifSettings ->
+        viewModel.showStatusMessage(hint)
+        val settingsIntent = if (openNotifSettings) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+            }
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:${activity.packageName}")
+            }
+        }
+        runCatching { activity.startActivity(settingsIntent) }.onFailure {
+            runCatching {
+                activity.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:${activity.packageName}")
+                    },
+                )
+            }
+        }
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
-    ) {
+    ) { results ->
         viewModel.refreshPermissions()
-        viewModel.syncDeviceNow()
+        val anyGranted = results.values.any { it }
+        if (anyGranted) {
+            viewModel.syncDeviceNow()
+        } else if (results.isNotEmpty()) {
+            val permanentlyDenied = results.keys.none { perm ->
+                activity.shouldShowRequestPermissionRationale(perm)
+            }
+            if (permanentlyDenied && pendingPermissionSettingsFallback) {
+                val isNotif = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    results.keys.contains(Manifest.permission.POST_NOTIFICATIONS)
+                val isBgLoc = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                    results.keys.contains(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                val hint = when {
+                    isNotif -> "Ative a chave 'Permitir notificações' e volte para o app."
+                    isBgLoc -> "Toque em Permissões > Localização > 'Permitir o tempo todo' e volte."
+                    else -> "Ative a permissão em Permissões do App e volte."
+                }
+                openAppPermissionSettings(hint, isNotif)
+            }
+        }
+        pendingPermissionSettingsFallback = false
     }
 
     val mediaPermissionLauncher = rememberLauncherForActivityResult(
@@ -401,6 +445,7 @@ private fun CadeAppShell(
                 0 -> DashboardScreen(
                     state = state,
                     onRequestLocation = {
+                        pendingPermissionSettingsFallback = true
                         permissionLauncher.launch(
                             arrayOf(
                                 Manifest.permission.ACCESS_FINE_LOCATION,
@@ -410,13 +455,27 @@ private fun CadeAppShell(
                     },
                     onRequestBackgroundLocation = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
+                            if (!state.permissions.hasFineLocation) {
+                                viewModel.showStatusMessage("Primeiro libere a localização durante o uso.")
+                                pendingPermissionSettingsFallback = true
+                                permissionLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION,
+                                    ),
+                                )
+                            } else {
+                                pendingPermissionSettingsFallback = true
+                                permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
+                            }
                         } else {
+                            pendingPermissionSettingsFallback = true
                             permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION))
                         }
                     },
                     onRequestNotifications = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            pendingPermissionSettingsFallback = true
                             permissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
                         } else {
                             viewModel.refreshPermissions()
