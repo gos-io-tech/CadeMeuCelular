@@ -98,9 +98,30 @@ async function defaultFetchGithubLatest(env = process.env) {
   }
 }
 
+async function defaultVerifyUrlReachable(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const resp = await fetch(url, {
+      method: "HEAD",
+      redirect: "follow",
+      headers: { "User-Agent": "CadeMeuCelular-ReleaseResolver/1.0" },
+      signal: controller.signal,
+    });
+    if (resp.ok) return true;
+    // Alguns CDNs bloqueiam HEAD (405), mas 404/410/403 significa link morto
+    return resp.status === 405;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function resolveLatestApkRelease({
   readFirestoreDocs = null,
   fetchGithubLatest = defaultFetchGithubLatest,
+  verifyUrlReachable = defaultVerifyUrlReachable,
   requestHost = "",
   env = process.env,
 } = {}) {
@@ -109,6 +130,7 @@ async function resolveLatestApkRelease({
   let firestoreReleaseNotes = "";
 
   // 1. Prioridade maxima: Firestore config/release (com fallback config/app)
+  //    Valida via HEAD se o link realmente existe (2xx) para nunca redirecionar para 404!
   if (typeof readFirestoreDocs === "function") {
     try {
       const { releaseDoc, appDoc } = (await readFirestoreDocs()) || {};
@@ -128,13 +150,19 @@ async function resolveLatestApkRelease({
       ).trim();
 
       if (isSafeDownloadUrl(candidateUrl, requestHost)) {
-        return {
-          url: candidateUrl,
-          versionName: firestoreVersionName || DEFAULT_VERSION_NAME,
-          versionCode: firestoreVersionCode || 1,
-          releaseNotes: firestoreReleaseNotes,
-          source: "firestore",
-        };
+        const reachable =
+          typeof verifyUrlReachable === "function"
+            ? await verifyUrlReachable(candidateUrl)
+            : true;
+        if (reachable) {
+          return {
+            url: candidateUrl,
+            versionName: firestoreVersionName || DEFAULT_VERSION_NAME,
+            versionCode: firestoreVersionCode || 1,
+            releaseNotes: firestoreReleaseNotes,
+            source: "firestore",
+          };
+        }
       }
     } catch {
       // Segue para GitHub Releases se Firestore estiver indisponivel
@@ -185,5 +213,6 @@ module.exports = {
   GITHUB_LATEST_RELEASE_API,
   isSafeDownloadUrl,
   extractApkFromGithubRelease,
+  defaultVerifyUrlReachable,
   resolveLatestApkRelease,
 };

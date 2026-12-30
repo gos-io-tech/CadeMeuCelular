@@ -443,7 +443,7 @@ test("releaseResolver prioritizes Firestore, prevents self-redirect loops, and f
   assert.equal(isSafeDownloadUrl("http://insecure.example.com/app.apk"), false);
   assert.equal(isSafeDownloadUrl(DEFAULT_GITHUB_RAW_APK_URL, "cademeucelular.vercel.app"), true);
 
-  // 1. Firestore valid URL wins
+  // 1. Firestore valid reachable URL wins
   const fromFs = await resolveLatestApkRelease({
     readFirestoreDocs: async () => ({
       releaseDoc: {
@@ -453,6 +453,7 @@ test("releaseResolver prioritizes Firestore, prevents self-redirect loops, and f
       },
       appDoc: null,
     }),
+    verifyUrlReachable: async () => true,
     fetchGithubLatest: async () => {
       throw new Error("should not call github when firestore has valid apkUrl");
     },
@@ -461,6 +462,23 @@ test("releaseResolver prioritizes Firestore, prevents self-redirect loops, and f
   assert.equal(fromFs.source, "firestore");
   assert.equal(fromFs.versionName, "1.2.0");
   assert.equal(fromFs.versionCode, 3);
+
+  // 1b. Dead/404 Firestore URL automatically falls back to canonical main APK
+  const fromDeadFs = await resolveLatestApkRelease({
+    readFirestoreDocs: async () => ({
+      releaseDoc: {
+        apkUrl: "https://github.com/edergodoi/CadeMeuCelular/releases/latest/download/CadeMeuCelular.apk",
+        latestVersionName: "1.0.0",
+        latestVersionCode: 1,
+      },
+      appDoc: null,
+    }),
+    verifyUrlReachable: async () => false,
+    fetchGithubLatest: async () => null,
+    requestHost: "cademeucelular.vercel.app",
+  });
+  assert.equal(fromDeadFs.source, "github_main");
+  assert.equal(fromDeadFs.url, DEFAULT_GITHUB_RAW_APK_URL);
 
   // 2. Self-redirect loop in Firestore skips safely to GitHub Release
   const fromGhRelease = await resolveLatestApkRelease({
@@ -471,6 +489,7 @@ test("releaseResolver prioritizes Firestore, prevents self-redirect loops, and f
       },
       appDoc: null,
     }),
+    verifyUrlReachable: async () => true,
     fetchGithubLatest: async () => ({
       tag_name: "v1.3.0",
       body: "Novidades SOS",
@@ -492,6 +511,7 @@ test("releaseResolver prioritizes Firestore, prevents self-redirect loops, and f
   // 3. When Firestore & GitHub Releases are empty, falls back to canonical latest APK in main
   const fromMain = await resolveLatestApkRelease({
     readFirestoreDocs: async () => ({ releaseDoc: null, appDoc: null }),
+    verifyUrlReachable: async () => false,
     fetchGithubLatest: async () => null,
     requestHost: "cademeucelular.vercel.app",
   });
