@@ -104,12 +104,17 @@ data class DirectTriggerState(
     val isWhatsAppListenerConnected: Boolean = false,
     val lastWhatsAppDebugEvent: String = "",
     val clapDetectorEnabled: Boolean = false,
-    val clapOnlyOnWifi: Boolean = false,
+    val clapOnlyOnWifi: Boolean = true,
     val clapSensitivity: Int = 1,
+    val clapRequiredCount: Int = 2,
     val clapFlashlightEnabled: Boolean = true,
     val clapInactivityDelaySec: Int = 60,
+    val clapPauseWhileCharging: Boolean = true,
+    val clapNightPauseEnabled: Boolean = true,
+    val clapLowBatteryPausePercent: Int = 20,
     val clapGuardStatus: String = "",
     val isClapRunning: Boolean = false,
+    val lastAlarmTriggerSummary: String = "",
     val antiTouchChargerEnabled: Boolean = false,
     val antiTouchMotionEnabled: Boolean = false,
     val isAntiTouchRunning: Boolean = false,
@@ -167,6 +172,9 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
     private var deviceListener: ListenerRegistration? = null
     private var alertsListener: ListenerRegistration? = null
     private var commandsListener: ListenerRegistration? = null
+    private var activeRealtimeUid: String? = null
+    private var activeRealtimeDeviceId: String? = null
+    private var isActivityForeground: Boolean = true
 
     private val billingManager = PlayBillingManager(
         context = appContext,
@@ -184,6 +192,15 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             AlarmController.isRinging.collect { ringing ->
                 _uiState.update { it.copy(isAlarmRinging = ringing) }
+            }
+        }
+        viewModelScope.launch {
+            AlarmController.lastTriggerSummary.collect { summary ->
+                if (summary.isNotBlank()) {
+                    _uiState.update {
+                        it.copy(directTriggers = it.directTriggers.copy(lastAlarmTriggerSummary = summary))
+                    }
+                }
             }
         }
         viewModelScope.launch {
@@ -352,10 +369,16 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
                     clapDetectorEnabled = prefs.clapDetectorEnabled,
                     clapOnlyOnWifi = prefs.clapOnlyOnWifi,
                     clapSensitivity = prefs.clapSensitivity,
+                    clapRequiredCount = prefs.clapRequiredCount,
                     clapFlashlightEnabled = prefs.clapFlashlightEnabled,
                     clapInactivityDelaySec = prefs.clapInactivityDelaySec,
+                    clapPauseWhileCharging = prefs.clapPauseWhileCharging,
+                    clapNightPauseEnabled = prefs.clapNightPauseEnabled,
+                    clapLowBatteryPausePercent = prefs.clapLowBatteryPausePercent,
                     clapGuardStatus = ClapDetectorService.guardStatus.value,
                     isClapRunning = ClapDetectorService.isRunning.value,
+                    lastAlarmTriggerSummary = AlarmController.lastTriggerSummary.value
+                        .ifBlank { prefs.lastAlarmTriggerSummary },
                     antiTouchChargerEnabled = prefs.antiTouchChargerEnabled,
                     antiTouchMotionEnabled = prefs.antiTouchMotionEnabled,
                     isAntiTouchRunning = AntiTouchChargerService.isRunning.value,
@@ -527,12 +550,34 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
                 errorMessage = null,
             )
         }
-        attachRealtimeListeners(profile.uid, snapshot.deviceId)
+        activeRealtimeUid = profile.uid
+        activeRealtimeDeviceId = snapshot.deviceId
+        if (isActivityForeground) {
+            attachRealtimeListeners(profile.uid, snapshot.deviceId)
+        }
 
         if (access.hasActiveProtection && LocationReporter.hasLocationPermission(appContext)) {
             runCatching {
                 LocationReporter.captureAndUpload(appContext, repository, prefs, source = "startup")
             }
+        }
+    }
+
+    /**
+     * Pausa os 4 listeners em tempo real do Firestore quando a tela vai para background/standby
+     * (evitando keep-alives gRPC e despertares de radio em segundo plano) e reanexa ao retornar.
+     * Em segundo plano/Doze, comandos remotos continuam chegando instantaneamente via FCM High-Priority.
+     */
+    fun onAppForegroundChanged(inForeground: Boolean) {
+        isActivityForeground = inForeground
+        if (inForeground) {
+            val uid = activeRealtimeUid
+            val deviceId = activeRealtimeDeviceId
+            if (uid != null && deviceId != null && profileListener == null) {
+                attachRealtimeListeners(uid, deviceId)
+            }
+        } else {
+            detachListeners()
         }
     }
 
@@ -783,6 +828,7 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
         sensitivity: Int = prefs.clapSensitivity,
         flashTorch: Boolean = prefs.clapFlashlightEnabled,
         inactivityDelaySec: Int = prefs.clapInactivityDelaySec,
+        requiredClaps: Int = prefs.clapRequiredCount,
     ) {
         if (enabled && !ClapDetectorService.hasRecordAudioPermission(appContext)) {
             _uiState.update { it.copy(errorMessage = "Conceda permissao de microfone para ativar Encontrar por Palmas.") }
@@ -791,25 +837,40 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
         prefs.clapDetectorEnabled = enabled
         prefs.clapOnlyOnWifi = onlyOnWifi
         prefs.clapSensitivity = sensitivity.coerceIn(0, 2)
+        prefs.clapRequiredCount = requiredClaps.coerceIn(2, 3)
         prefs.clapFlashlightEnabled = flashTorch
         prefs.clapInactivityDelaySec = inactivityDelaySec.coerceIn(0, 600)
 
         if (enabled) {
             ClapDetectorService.start(appContext)
             val delayHint = if (prefs.clapInactivityDelaySec > 0) {
-                "Ele arma após a tela apagar e ficar ${prefs.clapInactivityDelaySec}s imóvel."
+                "Ele arma após tela apagar, fora do bolso e ${prefs.clapInactivityDelaySec}s imóvel."
             } else {
-                "Ele arma assim que a tela apagar."
+                "Ele arma após tela apagar e fora do bolso."
             }
             _uiState.update {
                 it.copy(
-                    statusMessage = "Encontrar por Palmas ativo! $delayHint",
+                    statusMessage = "Encontrar por Palmas (${prefs.clapRequiredCount} palmas) ativo! $delayHint",
                     errorMessage = null,
                 )
             }
         } else {
             ClapDetectorService.stop(appContext)
             _uiState.update { it.copy(statusMessage = "Encontrar por Palmas desativado.", errorMessage = null) }
+        }
+        refreshDirectTriggerState()
+    }
+
+    fun updateClapPowerRules(
+        pauseWhileCharging: Boolean = prefs.clapPauseWhileCharging,
+        nightPauseEnabled: Boolean = prefs.clapNightPauseEnabled,
+        lowBatteryPausePercent: Int = prefs.clapLowBatteryPausePercent,
+    ) {
+        prefs.clapPauseWhileCharging = pauseWhileCharging
+        prefs.clapNightPauseEnabled = nightPauseEnabled
+        prefs.clapLowBatteryPausePercent = lowBatteryPausePercent.coerceIn(0, 50)
+        if (prefs.clapDetectorEnabled && ClapDetectorService.isRunning.value) {
+            ClapDetectorService.start(appContext)
         }
         refreshDirectTriggerState()
     }
@@ -1619,6 +1680,8 @@ class CadeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun signOut() {
+        activeRealtimeUid = null
+        activeRealtimeDeviceId = null
         detachListeners()
         AlarmController.stopAlarm(appContext)
         LostModeTrackingService.stop(appContext)

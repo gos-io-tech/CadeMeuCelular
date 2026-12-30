@@ -131,10 +131,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        viewModel.onAppForegroundChanged(inForeground = true)
+    }
+
     override fun onResume() {
         super.onResume()
         viewModel.refreshPermissions()
         viewModel.resumeForegroundClapIfEnabled()
+    }
+
+    override fun onStop() {
+        viewModel.onAppForegroundChanged(inForeground = false)
+        super.onStop()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -254,6 +264,8 @@ private fun CadeAppShell(
                 onlyOnWifi = dt.clapOnlyOnWifi,
                 sensitivity = dt.clapSensitivity,
                 flashTorch = dt.clapFlashlightEnabled,
+                inactivityDelaySec = dt.clapInactivityDelaySec,
+                requiredClaps = dt.clapRequiredCount,
             )
         }
     }
@@ -676,6 +688,7 @@ private fun CadeAppShell(
                         }
                     },
                     onUpdateClapDetector = viewModel::updateClapDetector,
+                    onUpdateClapPowerRules = viewModel::updateClapPowerRules,
                     onUpdateAntiTouch = viewModel::updateAntiTouch,
                     onOpenDirectTriggers = { selectedTab = 2 },
                     onOpenCleaner = { selectedTab = 1 },

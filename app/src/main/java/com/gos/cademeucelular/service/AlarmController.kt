@@ -29,10 +29,14 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.gos.cademeucelular.CadeApplication
 import com.gos.cademeucelular.R
+import com.gos.cademeucelular.data.CadePreferences
 import com.gos.cademeucelular.ui.LostAlertActivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Detector puro (testavel em unit tests) de gesto "Virar o celular para silenciar o alarme".
@@ -104,6 +108,9 @@ object AlarmController {
     private val _isPinRequiredToStop = MutableStateFlow(false)
     val isPinRequiredToStop: StateFlow<Boolean> = _isPinRequiredToStop.asStateFlow()
 
+    private val _lastTriggerSummary = MutableStateFlow("")
+    val lastTriggerSummary: StateFlow<String> = _lastTriggerSummary.asStateFlow()
+
     @Volatile
     private var mediaPlayer: MediaPlayer? = null
     @Volatile
@@ -157,6 +164,13 @@ object AlarmController {
 
         alarmStartedAtMs = System.currentTimeMillis()
         _isPinRequiredToStop.value = requirePinToStop
+        val timeLabel = runCatching {
+            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(alarmStartedAtMs))
+        }.getOrDefault("")
+        val cleanTitle = alertTitle.trim().take(60)
+        val summary = if (timeLabel.isNotBlank()) "$cleanTitle ($timeLabel)" else cleanTitle
+        _lastTriggerSummary.value = summary
+        runCatching { CadePreferences(appContext).lastAlarmTriggerSummary = summary }
 
         // Se o usuario concedeu permissao de Nao Perturbe (DND) e o aparelho estava em Silencio Total,
         // libera alarmes temporariamente e restaura ao parar.

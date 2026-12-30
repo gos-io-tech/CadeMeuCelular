@@ -151,8 +151,13 @@ object LocalTriggerParser {
 
 /**
  * Detector leve e deterministico de padrao de palmas (2 ou 3 impulsos curtos seguidos).
- * Rejeita barulho continuo (TV, musica, ventilador) exigindo pico agudo acima do ruido de fundo
- * seguido de intervalo curto de silencio antes da proxima palma.
+ *
+ * Blindagem anti-falso-positivo (moto, transito, vento, bolso):
+ * - Exige pico agudo acima do ruido de fundo (`maxAbs` e `crestRatio`);
+ * - Exige energia de alta frequencia (`highFreqRatio` via filtro passa-alta) e
+ *   taxa de cruzamento por zero (`zeroCrossingRate`) compativeis com palma humana (1-4 kHz),
+ *   rejeitando sons graves como escapamento de moto, motor, vento e batida no bolso;
+ * - Rejeita disparos quando o ruido continuo do ambiente (`noiseFloor`) indica rua/transito intenso.
  */
 class ClapPatternDetector(
     private val requiredClaps: Int = 2,
@@ -163,62 +168,116 @@ class ClapPatternDetector(
     private var noiseFloor: Double = 900.0
     private var inPeak: Boolean = false
     private var peakStartMs: Long = 0L
+    private var peakMaxHighFreqRatio: Double = 0.0
+    private var peakMaxZcr: Double = 0.0
     private var lastClapMs: Long = 0L
     private var clapCount: Int = 0
 
     private val peakThresholdMultiplier: Double
         get() = when (sensitivityLevel) {
-            0 -> 4.2
-            2 -> 2.4
-            else -> 3.1
+            0 -> 4.4
+            2 -> 2.6
+            else -> 3.3
         }
 
     private val minAbsolutePeak: Double
         get() = when (sensitivityLevel) {
-            0 -> 12500.0
-            2 -> 6000.0
-            else -> 8800.0
+            0 -> 13500.0
+            2 -> 6800.0
+            else -> 9500.0
+        }
+
+    private val minCrestRatio: Double
+        get() = when (sensitivityLevel) {
+            0 -> 2.3
+            2 -> 1.8
+            else -> 2.0
+        }
+
+    private val minHighFreqRatio: Double
+        get() = when (sensitivityLevel) {
+            0 -> 0.34
+            2 -> 0.24
+            else -> 0.28
+        }
+
+    private val minZeroCrossingRate: Double
+        get() = when (sensitivityLevel) {
+            0 -> 0.12
+            2 -> 0.08
+            else -> 0.10
+        }
+
+    private val maxAmbientNoiseFloor: Double
+        get() = when (sensitivityLevel) {
+            0 -> 2400.0
+            2 -> 4200.0
+            else -> 3200.0
         }
 
     /**
-     * Alimenta uma janela de audio (~40-60ms) com amplitude de pico (`maxAbs`) e RMS (`rms`).
+     * Alimenta uma janela de audio (~40-60ms) com amplitude de pico (`maxAbs`), RMS (`rms`),
+     * razao de alta frequencia (`highFreqRatio` = hpRms / rms) e taxa de cruzamento por zero (`zeroCrossingRate`).
      * Retorna `true` no exato instante em que a sequencia de palmas e completada.
      */
-    fun feedWindow(maxAbs: Double, rms: Double, nowMs: Long): Boolean {
-        val threshold = maxOf(minAbsolutePeak, noiseFloor * peakThresholdMultiplier)
-        val crestRatio = if (rms > 1.0) maxAbs / rms else 0.0
-
+    fun feedWindow(
+        maxAbs: Double,
+        rms: Double,
+        nowMs: Long,
+        highFreqRatio: Double = 0.55,
+        zeroCrossingRate: Double = 0.22,
+    ): Boolean {
         // Reseta contagem se passou tempo demais desde a ultima palma
         if (clapCount > 0 && nowMs - lastClapMs > maxIntervalMs) {
             clapCount = 0
         }
 
-        val isLoudImpulse = maxAbs >= threshold && crestRatio >= 1.6
+        // Ambiente muito barulhento (transito, moto, musica alta): nao dispara
+        if (noiseFloor > maxAmbientNoiseFloor && !inPeak) {
+            noiseFloor = (noiseFloor * 0.90 + rms.coerceAtLeast(300.0) * 0.10).coerceIn(300.0, 12000.0)
+            clapCount = 0
+            return false
+        }
+
+        val threshold = maxOf(minAbsolutePeak, noiseFloor * peakThresholdMultiplier)
+        val crestRatio = if (rms > 1.0) maxAbs / rms else 0.0
+
+        val isLoudImpulse = maxAbs >= threshold && crestRatio >= minCrestRatio
 
         if (isLoudImpulse) {
             if (!inPeak) {
                 inPeak = true
                 peakStartMs = nowMs
-            } else if (nowMs - peakStartMs > 260L) {
-                // Som sustentado (grito, musica, TV) -> nao e palma
-                clapCount = 0
+                peakMaxHighFreqRatio = highFreqRatio
+                peakMaxZcr = zeroCrossingRate
+            } else {
+                if (highFreqRatio > peakMaxHighFreqRatio) peakMaxHighFreqRatio = highFreqRatio
+                if (zeroCrossingRate > peakMaxZcr) peakMaxZcr = zeroCrossingRate
+                if (nowMs - peakStartMs > 240L) {
+                    // Som sustentado (grito, motor, musica, TV) -> nao e palma
+                    clapCount = 0
+                }
             }
             return false
         }
 
         // Atualiza piso de ruido lentamente apenas quando nao esta em pico
-        noiseFloor = (noiseFloor * 0.92 + rms.coerceAtLeast(300.0) * 0.08).coerceIn(300.0, 9000.0)
+        noiseFloor = (noiseFloor * 0.90 + rms.coerceAtLeast(300.0) * 0.10).coerceIn(300.0, 12000.0)
 
         if (inPeak) {
             val peakDuration = nowMs - peakStartMs
+            val spectralValid = peakMaxHighFreqRatio >= minHighFreqRatio &&
+                peakMaxZcr >= minZeroCrossingRate
             inPeak = false
+            peakMaxHighFreqRatio = 0.0
+            peakMaxZcr = 0.0
 
-            if (peakDuration in 1L..240L) {
+            if (peakDuration in 1L..220L && spectralValid) {
                 val delta = nowMs - lastClapMs
                 if (clapCount == 0 || delta in minIntervalMs..maxIntervalMs) {
                     clapCount += 1
                     lastClapMs = nowMs
-                    if (clapCount >= requiredClaps) {
+                    if (clapCount >= requiredClaps.coerceIn(2, 3)) {
                         clapCount = 0
                         lastClapMs = nowMs
                         return true
@@ -236,6 +295,8 @@ class ClapPatternDetector(
     fun reset() {
         inPeak = false
         peakStartMs = 0L
+        peakMaxHighFreqRatio = 0.0
+        peakMaxZcr = 0.0
         lastClapMs = 0L
         clapCount = 0
     }
@@ -244,18 +305,22 @@ class ClapPatternDetector(
 /**
  * Politica anti-falso-positivo para o Modo Palmas (100% deterministica e testavel em JVM):
  * - Exige tela apagada (`screenInteractive == false`);
- * - Exige tempo continuo de inatividade de tela E inatividade de movimento (padrao 60s)
- *   antes de armar a escuta no microfone — evitando disparo ao pousar o celular no balcao;
- * - Veta qualquer pico sonoro que ocorra junto com impacto fisico no acelerometro.
+ * - Bloqueia imediatamente se o sensor de proximidade indicar bolso/bolsa (`inPocketOrCovered == true`);
+ * - Exige tempo continuo de inatividade de tela E inatividade de movimento (padrao 60s,
+ *   e veto minimo de 4s de movimento mesmo se a carencia for configurada para 0s);
+ * - Veta qualquer pico sonoro que ocorra junto com impacto fisico ou passo detectado.
  */
 class ClapGuardPolicy(
     inactivityDelayMs: Long = 60_000L,
-    private val impactVetoWindowMs: Long = 1_500L,
+    private val impactVetoWindowMs: Long = 2_000L,
+    private val minMotionSilenceMs: Long = 4_000L,
 ) {
     var inactivityDelayMs: Long = inactivityDelayMs.coerceAtLeast(0L)
         private set
 
     var screenInteractive: Boolean = true
+        private set
+    var inPocketOrCovered: Boolean = false
         private set
     var lastScreenOffAtMs: Long = 0L
         private set
@@ -266,7 +331,7 @@ class ClapGuardPolicy(
 
     fun initialize(isScreenInteractive: Boolean, nowMs: Long) {
         screenInteractive = isScreenInteractive
-        lastScreenOffAtMs = if (isScreenInteractive) nowMs else nowMs
+        lastScreenOffAtMs = nowMs
         lastMovementAtMs = nowMs
     }
 
@@ -283,6 +348,17 @@ class ClapGuardPolicy(
         }
     }
 
+    fun onProximityChanged(isNear: Boolean, nowMs: Long) {
+        inPocketOrCovered = isNear
+        if (isNear) {
+            lastMovementAtMs = nowMs
+            lastImpactAtMs = nowMs
+        } else {
+            // Ao tirar do bolso, reinicia a janela de repouso antes de armar
+            lastMovementAtMs = nowMs
+        }
+    }
+
     fun onMovementDetected(nowMs: Long, isSharpImpact: Boolean = false) {
         lastMovementAtMs = nowMs
         if (isSharpImpact) {
@@ -290,23 +366,31 @@ class ClapGuardPolicy(
         }
     }
 
+    fun onStepDetected(nowMs: Long) {
+        lastMovementAtMs = nowMs
+        lastImpactAtMs = nowMs
+    }
+
     fun onPhysicalImpact(nowMs: Long) {
         lastImpactAtMs = nowMs
         lastMovementAtMs = nowMs
     }
 
-    /** Tempo restante em segundos ate armar (0 = pronto/armado se a tela estiver desligada). */
+    /** Tempo restante em segundos ate armar (0 = pronto/armado se a tela estiver desligada e fora do bolso). */
     fun remainingCooldownSec(nowMs: Long): Int {
         if (screenInteractive) return (inactivityDelayMs / 1000L).toInt()
-        if (inactivityDelayMs <= 0L) return 0
-        val refTime = maxOf(lastScreenOffAtMs, lastMovementAtMs)
+        if (inPocketOrCovered) return (maxOf(inactivityDelayMs, minMotionSilenceMs) / 1000L).toInt()
+        val effectiveDelay = if (inactivityDelayMs <= 0L) minMotionSilenceMs else maxOf(inactivityDelayMs, minMotionSilenceMs)
+        val refTime = if (inactivityDelayMs <= 0L) lastMovementAtMs else maxOf(lastScreenOffAtMs, lastMovementAtMs)
         val elapsed = (nowMs - refTime).coerceAtLeast(0L)
-        val remaining = (inactivityDelayMs - elapsed).coerceAtLeast(0L)
+        val remaining = (effectiveDelay - elapsed).coerceAtLeast(0L)
         return ((remaining + 999L) / 1000L).toInt()
     }
 
     fun isArmed(nowMs: Long): Boolean {
         if (screenInteractive) return false
+        if (inPocketOrCovered) return false
+        if ((nowMs - lastMovementAtMs) < minMotionSilenceMs) return false
         if (inactivityDelayMs <= 0L) return true
         val refTime = maxOf(lastScreenOffAtMs, lastMovementAtMs)
         return (nowMs - refTime) >= inactivityDelayMs
@@ -318,6 +402,73 @@ class ClapGuardPolicy(
 
     fun canTriggerClap(nowMs: Long): Boolean {
         return isArmed(nowMs) && !isImpactVetoActive(nowMs)
+    }
+}
+
+enum class ClapPowerPauseReason {
+    NONE,
+    CHARGING,
+    NIGHT_HOURS,
+    LOW_BATTERY,
+}
+
+/**
+ * Politica de economia de bateria para o Modo Palmas (100% deterministica e testavel em JVM):
+ * - Pausa enquanto estiver no carregador (o usuario ja sabe onde o aparelho esta);
+ * - Pausa abaixo de um limite seguro de bateria (padrao 20%) para preservar GPS/WhatsApp/SMS;
+ * - Pausa automaticamente na madrugada (padrao 23h as 07h) para zerar drenagem durante o sono.
+ */
+object ClapPowerSchedulePolicy {
+    const val DEFAULT_NIGHT_START_HOUR = 23
+    const val DEFAULT_NIGHT_END_HOUR = 7
+
+    fun isWithinNightWindow(
+        hourOfDay: Int,
+        startHour: Int = DEFAULT_NIGHT_START_HOUR,
+        endHour: Int = DEFAULT_NIGHT_END_HOUR,
+    ): Boolean {
+        val h = hourOfDay.coerceIn(0, 23)
+        return if (startHour <= endHour) {
+            h in startHour until endHour
+        } else {
+            h >= startHour || h < endHour
+        }
+    }
+
+    fun evaluatePauseReason(
+        isCharging: Boolean,
+        batteryPercent: Int,
+        hourOfDay: Int,
+        pauseWhileCharging: Boolean,
+        nightPauseEnabled: Boolean,
+        lowBatteryThresholdPercent: Int,
+        nightStartHour: Int = DEFAULT_NIGHT_START_HOUR,
+        nightEndHour: Int = DEFAULT_NIGHT_END_HOUR,
+    ): ClapPowerPauseReason {
+        if (pauseWhileCharging && isCharging) return ClapPowerPauseReason.CHARGING
+        if (lowBatteryThresholdPercent > 0 && batteryPercent in 0..lowBatteryThresholdPercent) {
+            return ClapPowerPauseReason.LOW_BATTERY
+        }
+        if (nightPauseEnabled && isWithinNightWindow(hourOfDay, nightStartHour, nightEndHour)) {
+            return ClapPowerPauseReason.NIGHT_HOURS
+        }
+        return ClapPowerPauseReason.NONE
+    }
+
+    /** Calcula quantos ms faltam para encerrar a pausa noturna (ex.: 07:00), limitando despertares da CPU. */
+    fun millisUntilNightWindowEnds(
+        hourOfDay: Int,
+        minuteOfHour: Int,
+        nightEndHour: Int = DEFAULT_NIGHT_END_HOUR,
+    ): Long {
+        val nowMinutes = hourOfDay.coerceIn(0, 23) * 60 + minuteOfHour.coerceIn(0, 59)
+        val endMinutes = nightEndHour.coerceIn(0, 23) * 60
+        val diffMinutes = if (endMinutes > nowMinutes) {
+            endMinutes - nowMinutes
+        } else {
+            (24 * 60 - nowMinutes) + endMinutes
+        }.coerceAtLeast(1)
+        return diffMinutes * 60_000L
     }
 }
 

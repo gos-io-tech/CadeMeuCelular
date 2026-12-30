@@ -103,6 +103,12 @@ fun DashboardScreen(
         sensitivity: Int,
         flashTorch: Boolean,
         inactivityDelaySec: Int,
+        requiredClaps: Int,
+    ) -> Unit,
+    onUpdateClapPowerRules: (
+        pauseWhileCharging: Boolean,
+        nightPauseEnabled: Boolean,
+        lowBatteryPausePercent: Int,
     ) -> Unit,
     onUpdateAntiTouch: (chargerEnabled: Boolean, motionEnabled: Boolean) -> Unit,
     onOpenDirectTriggers: () -> Unit,
@@ -853,13 +859,13 @@ fun DashboardScreen(
                                     text = if (dt.isClapRunning) {
                                         dt.clapGuardStatus.ifBlank {
                                             if (dt.clapInactivityDelaySec > 0) {
-                                                "Ativo: arma após tela apagar e ${dt.clapInactivityDelaySec}s imóvel."
+                                                "Ativo: arma fora do bolso, tela apagada e ${dt.clapInactivityDelaySec}s imóvel."
                                             } else {
-                                                "Ativo: arma assim que a tela apagar."
+                                                "Ativo: arma fora do bolso e tela apagada."
                                             }
                                         }
                                     } else {
-                                        "Offline: arma após tela apagar e ${dt.clapInactivityDelaySec}s parado (evita disparo no balcão)."
+                                        "Offline: bloqueia bolso, rua/moto e exige ${dt.clapInactivityDelaySec}s parado."
                                     },
                                     color = if (dt.isClapRunning) EmeraldPrimary else TextSecondary,
                                     fontSize = 12.sp,
@@ -878,6 +884,7 @@ fun DashboardScreen(
                                             dt.clapSensitivity,
                                             dt.clapFlashlightEnabled,
                                             dt.clapInactivityDelaySec,
+                                            dt.clapRequiredCount,
                                         )
                                     }
                                 },
@@ -901,12 +908,12 @@ fun DashboardScreen(
                                 else -> "Média"
                             }
                             val delayLabel = when (dt.clapInactivityDelaySec) {
-                                0 -> "Tela apagada"
-                                120 -> "2 min imóvel"
-                                else -> "${dt.clapInactivityDelaySec}s imóvel"
+                                0 -> "4s parado"
+                                120 -> "2 min"
+                                else -> "${dt.clapInactivityDelaySec}s"
                             }
                             Text(
-                                text = "Sensibilidade: $sensLabel • Carência: $delayLabel • ${if (dt.clapOnlyOnWifi) "Só Wi-Fi" else "Sempre"}",
+                                text = "${dt.clapRequiredCount} palmas • $sensLabel • $delayLabel • ${if (dt.clapOnlyOnWifi) "Só Wi-Fi" else "Sempre"}",
                                 color = TextSecondary,
                                 fontSize = 11.sp,
                                 maxLines = 1,
@@ -936,6 +943,7 @@ fun DashboardScreen(
                                                 dt.clapSensitivity,
                                                 dt.clapFlashlightEnabled,
                                                 dt.clapInactivityDelaySec,
+                                                dt.clapRequiredCount,
                                             )
                                         },
                                         label = { Text("Só no Wi-Fi", fontSize = 11.sp) },
@@ -949,10 +957,35 @@ fun DashboardScreen(
                                                 dt.clapSensitivity,
                                                 !dt.clapFlashlightEnabled,
                                                 dt.clapInactivityDelaySec,
+                                                dt.clapRequiredCount,
                                             )
                                         },
                                         label = { Text("Piscar Lanterna", fontSize = 11.sp) },
                                     )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text("Palmas:", color = TextSecondary, fontSize = 11.sp)
+                                    listOf(2 to "2 palmas", 3 to "3 palmas (anti-ruído)").forEach { option ->
+                                        FilterChip(
+                                            selected = dt.clapRequiredCount == option.first,
+                                            onClick = {
+                                                onUpdateClapDetector(
+                                                    dt.clapDetectorEnabled,
+                                                    dt.clapOnlyOnWifi,
+                                                    dt.clapSensitivity,
+                                                    dt.clapFlashlightEnabled,
+                                                    dt.clapInactivityDelaySec,
+                                                    option.first,
+                                                )
+                                            },
+                                            label = { Text(option.second, fontSize = 11.sp) },
+                                        )
+                                    }
                                 }
 
                                 Row(
@@ -971,6 +1004,7 @@ fun DashboardScreen(
                                                     option.first,
                                                     dt.clapFlashlightEnabled,
                                                     dt.clapInactivityDelaySec,
+                                                    dt.clapRequiredCount,
                                                 )
                                             },
                                             label = { Text(option.second, fontSize = 11.sp) },
@@ -979,7 +1013,7 @@ fun DashboardScreen(
                                 }
 
                                 Text(
-                                    text = "Carência (tela apagada + aparelho imóvel, evita disparar no balcão):",
+                                    text = "Carência (tela apagada + fora do bolso + imóvel):",
                                     color = TextSecondary,
                                     fontSize = 11.sp,
                                     lineHeight = 14.sp,
@@ -989,7 +1023,7 @@ fun DashboardScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     listOf(
-                                        0 to "0s",
+                                        0 to "4s",
                                         30 to "30s",
                                         60 to "60s",
                                         120 to "2 min",
@@ -1003,12 +1037,88 @@ fun DashboardScreen(
                                                     dt.clapSensitivity,
                                                     dt.clapFlashlightEnabled,
                                                     option.first,
+                                                    dt.clapRequiredCount,
                                                 )
                                             },
                                             label = { Text(option.second, fontSize = 11.sp) },
                                         )
                                     }
                                 }
+
+                                Text(
+                                    text = "Economia automática de bateria (desliga microfone e sensores):",
+                                    color = TextSecondary,
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    FilterChip(
+                                        selected = dt.clapPauseWhileCharging,
+                                        onClick = {
+                                            onUpdateClapPowerRules(
+                                                !dt.clapPauseWhileCharging,
+                                                dt.clapNightPauseEnabled,
+                                                dt.clapLowBatteryPausePercent,
+                                            )
+                                        },
+                                        label = { Text("Pausar na tomada", fontSize = 11.sp) },
+                                    )
+                                    FilterChip(
+                                        selected = dt.clapNightPauseEnabled,
+                                        onClick = {
+                                            onUpdateClapPowerRules(
+                                                dt.clapPauseWhileCharging,
+                                                !dt.clapNightPauseEnabled,
+                                                dt.clapLowBatteryPausePercent,
+                                            )
+                                        },
+                                        label = { Text("Pausa 23h–07h", fontSize = 11.sp) },
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    val lowBatOn = dt.clapLowBatteryPausePercent > 0
+                                    FilterChip(
+                                        selected = lowBatOn,
+                                        onClick = {
+                                            onUpdateClapPowerRules(
+                                                dt.clapPauseWhileCharging,
+                                                dt.clapNightPauseEnabled,
+                                                if (lowBatOn) 0 else 20,
+                                            )
+                                        },
+                                        label = { Text("Pausar se bateria ≤ 20%", fontSize = 11.sp) },
+                                    )
+                                }
+
+                                Text(
+                                    text = "Proteções ativas: bloqueio de bolso (proximidade), filtro de frequência anti-moto/trânsito, áudio eco 8 kHz (4x menos CPU) e pausa com tela ligada.",
+                                    color = TextSecondary,
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp,
+                                )
+                            }
+                        }
+
+                        if (dt.lastAlarmTriggerSummary.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = BgCard,
+                                border = BorderStroke(1.dp, BorderSubtle),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = "Último alarme disparado: ${dt.lastAlarmTriggerSummary}",
+                                    color = CyanAccent,
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                )
                             }
                         }
                     }

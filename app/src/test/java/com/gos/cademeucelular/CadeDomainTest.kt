@@ -521,6 +521,174 @@ class CadeDomainTest {
     }
 
     @Test
+    fun clapPatternDetector_rejectsMotorcycleLowFreqNoiseHighTrafficAndSupportsThreeClaps() {
+        // 1) Moto / vento / batida no bolso (pico forte, mas grave: highFreqRatio e ZCR baixos)
+        val motoDetector = com.gos.cademeucelular.data.ClapPatternDetector(requiredClaps = 2, sensitivityLevel = 1)
+        assertFalse(motoDetector.feedWindow(maxAbs = 700.0, rms = 400.0, nowMs = 100L))
+        assertFalse(motoDetector.feedWindow(maxAbs = 22000.0, rms = 5500.0, nowMs = 200L, highFreqRatio = 0.12, zeroCrossingRate = 0.04))
+        assertFalse(motoDetector.feedWindow(maxAbs = 700.0, rms = 400.0, nowMs = 260L, highFreqRatio = 0.10, zeroCrossingRate = 0.04))
+        assertFalse(motoDetector.feedWindow(maxAbs = 22000.0, rms = 5500.0, nowMs = 550L, highFreqRatio = 0.14, zeroCrossingRate = 0.05))
+        assertFalse(motoDetector.feedWindow(maxAbs = 700.0, rms = 400.0, nowMs = 610L, highFreqRatio = 0.10, zeroCrossingRate = 0.04))
+
+        // 2) Transito / ambiente muito barulhento (eleva noiseFloor acima de maxAmbientNoiseFloor)
+        val trafficDetector = com.gos.cademeucelular.data.ClapPatternDetector(requiredClaps = 2, sensitivityLevel = 1)
+        var t = 1_000L
+        repeat(25) {
+            assertFalse(trafficDetector.feedWindow(maxAbs = 6500.0, rms = 5200.0, nowMs = t, highFreqRatio = 0.40, zeroCrossingRate = 0.18))
+            t += 50L
+        }
+        // Mesmo com 2 picos agudos no meio do transito intenso, nao dispara
+        assertFalse(trafficDetector.feedWindow(maxAbs = 28000.0, rms = 6000.0, nowMs = t + 100L, highFreqRatio = 0.55, zeroCrossingRate = 0.24))
+        assertFalse(trafficDetector.feedWindow(maxAbs = 6000.0, rms = 5000.0, nowMs = t + 160L))
+        assertFalse(trafficDetector.feedWindow(maxAbs = 28000.0, rms = 6000.0, nowMs = t + 450L, highFreqRatio = 0.55, zeroCrossingRate = 0.24))
+        assertFalse(trafficDetector.feedWindow(maxAbs = 6000.0, rms = 5000.0, nowMs = t + 510L))
+
+        // 3) Modo 3 palmas: nao dispara com 2 palmas nitidas, dispara apenas na 3a palma
+        val threeClapDetector = com.gos.cademeucelular.data.ClapPatternDetector(requiredClaps = 3, sensitivityLevel = 1)
+        assertFalse(threeClapDetector.feedWindow(maxAbs = 700.0, rms = 400.0, nowMs = 100L))
+        // Palma 1
+        assertFalse(threeClapDetector.feedWindow(maxAbs = 18000.0, rms = 5000.0, nowMs = 200L, highFreqRatio = 0.55, zeroCrossingRate = 0.22))
+        assertFalse(threeClapDetector.feedWindow(maxAbs = 700.0, rms = 380.0, nowMs = 260L))
+        // Palma 2 (ainda nao dispara!)
+        assertFalse(threeClapDetector.feedWindow(maxAbs = 18500.0, rms = 5100.0, nowMs = 550L, highFreqRatio = 0.52, zeroCrossingRate = 0.21))
+        assertFalse(threeClapDetector.feedWindow(maxAbs = 700.0, rms = 380.0, nowMs = 610L))
+        // Palma 3 (dispara!)
+        assertFalse(threeClapDetector.feedWindow(maxAbs = 19000.0, rms = 5200.0, nowMs = 920L, highFreqRatio = 0.58, zeroCrossingRate = 0.24))
+        assertTrue(threeClapDetector.feedWindow(maxAbs = 700.0, rms = 380.0, nowMs = 980L))
+    }
+
+    @Test
+    fun clapGuardPolicy_blocksPocketStepsAndEnforcesMinimumMotionSilenceAtZeroDelay() {
+        val guard = com.gos.cademeucelular.data.ClapGuardPolicy(
+            inactivityDelayMs = 60_000L,
+            impactVetoWindowMs = 2_000L,
+            minMotionSilenceMs = 4_000L,
+        )
+        guard.initialize(isScreenInteractive = false, nowMs = 1_000L)
+        assertTrue(guard.isArmed(70_000L))
+
+        // Entrou no bolso -> desarma imediatamente
+        guard.onProximityChanged(isNear = true, nowMs = 71_000L)
+        assertFalse(guard.isArmed(71_000L))
+        assertFalse(guard.isArmed(200_000L))
+        assertFalse(guard.canTriggerClap(200_000L))
+
+        // Tirou do bolso -> reinicia a carencia de 60s
+        guard.onProximityChanged(isNear = false, nowMs = 201_000L)
+        assertFalse(guard.isArmed(230_000L))
+        assertTrue(guard.isArmed(261_000L))
+
+        // Passo detectado (caminhada) -> reinicia repouso e ativa veto de impacto
+        guard.onStepDetected(nowMs = 262_000L)
+        assertTrue(guard.isImpactVetoActive(263_000L))
+        assertFalse(guard.isArmed(290_000L))
+        assertTrue(guard.isArmed(322_000L))
+
+        // Mesmo com carencia configurada em 0s, exige minimo de 4s sem movimento apos passo/balanco
+        guard.updateInactivityDelayMs(0L)
+        guard.onStepDetected(nowMs = 330_000L)
+        assertFalse(guard.isArmed(332_000L))
+        assertTrue(guard.isArmed(334_500L))
+    }
+
+    @Test
+    fun clapPowerSchedulePolicy_pausesOnChargerLowBatteryAndNightHours() {
+        val policy = com.gos.cademeucelular.data.ClapPowerSchedulePolicy
+        val reasonClass = com.gos.cademeucelular.data.ClapPowerPauseReason::class
+
+        // Carregando -> pausa imediatamente
+        assertEquals(
+            com.gos.cademeucelular.data.ClapPowerPauseReason.CHARGING,
+            policy.evaluatePauseReason(
+                isCharging = true,
+                batteryPercent = 85,
+                hourOfDay = 14,
+                pauseWhileCharging = true,
+                nightPauseEnabled = true,
+                lowBatteryThresholdPercent = 20,
+            ),
+        )
+
+        // Bateria <= 20% -> pausa para preservar GPS/WhatsApp/SMS
+        assertEquals(
+            com.gos.cademeucelular.data.ClapPowerPauseReason.LOW_BATTERY,
+            policy.evaluatePauseReason(
+                isCharging = false,
+                batteryPercent = 18,
+                hourOfDay = 15,
+                pauseWhileCharging = true,
+                nightPauseEnabled = true,
+                lowBatteryThresholdPercent = 20,
+            ),
+        )
+
+        // Madrugada (23h e 03h) -> pausa noturna; 07h e 22h -> liberado
+        assertEquals(
+            com.gos.cademeucelular.data.ClapPowerPauseReason.NIGHT_HOURS,
+            policy.evaluatePauseReason(
+                isCharging = false,
+                batteryPercent = 70,
+                hourOfDay = 23,
+                pauseWhileCharging = true,
+                nightPauseEnabled = true,
+                lowBatteryThresholdPercent = 20,
+            ),
+        )
+        assertEquals(
+            com.gos.cademeucelular.data.ClapPowerPauseReason.NIGHT_HOURS,
+            policy.evaluatePauseReason(
+                isCharging = false,
+                batteryPercent = 70,
+                hourOfDay = 3,
+                pauseWhileCharging = true,
+                nightPauseEnabled = true,
+                lowBatteryThresholdPercent = 20,
+            ),
+        )
+        assertEquals(
+            com.gos.cademeucelular.data.ClapPowerPauseReason.NONE,
+            policy.evaluatePauseReason(
+                isCharging = false,
+                batteryPercent = 70,
+                hourOfDay = 7,
+                pauseWhileCharging = true,
+                nightPauseEnabled = true,
+                lowBatteryThresholdPercent = 20,
+            ),
+        )
+        assertEquals(
+            com.gos.cademeucelular.data.ClapPowerPauseReason.NONE,
+            policy.evaluatePauseReason(
+                isCharging = false,
+                batteryPercent = 70,
+                hourOfDay = 22,
+                pauseWhileCharging = true,
+                nightPauseEnabled = true,
+                lowBatteryThresholdPercent = 20,
+            ),
+        )
+
+        // Se o usuario desativar a pausa noturna e o corte de bateria, fica liberado de madrugada
+        assertEquals(
+            com.gos.cademeucelular.data.ClapPowerPauseReason.NONE,
+            policy.evaluatePauseReason(
+                isCharging = false,
+                batteryPercent = 15,
+                hourOfDay = 2,
+                pauseWhileCharging = true,
+                nightPauseEnabled = false,
+                lowBatteryThresholdPercent = 0,
+            ),
+        )
+
+        // Calculo do tempo restante ate 07:00 (de 23:30 faltam 7h30 = 450 min)
+        assertEquals(450L * 60_000L, policy.millisUntilNightWindowEnds(hourOfDay = 23, minuteOfHour = 30))
+        // De 06:15 ate 07:00 faltam 45 min
+        assertEquals(45L * 60_000L, policy.millisUntilNightWindowEnds(hourOfDay = 6, minuteOfHour = 15))
+        assertTrue(reasonClass.simpleName == "ClapPowerPauseReason")
+    }
+
+    @Test
     fun directTriggerMessageFormatter_buildsReadyBackupCommandsWithRealPin() {
         val msg = com.gos.cademeucelular.data.DirectTriggerMessageFormatter.buildBackupCommandsText(
             pin = "2203",

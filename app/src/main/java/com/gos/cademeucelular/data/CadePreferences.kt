@@ -107,13 +107,19 @@ class CadePreferences(context: Context) {
         get() = prefs.getBoolean("clap_detector_enabled", false)
         set(value) { prefs.edit { putBoolean("clap_detector_enabled", value) } }
 
+    /** Padrao true: pausa automaticamente fora do Wi-Fi (rua/transito), economizando bateria e evitando falsos positivos. */
     var clapOnlyOnWifi: Boolean
-        get() = prefs.getBoolean("clap_only_on_wifi", false)
+        get() = prefs.getBoolean("clap_only_on_wifi", true)
         set(value) { prefs.edit { putBoolean("clap_only_on_wifi", value) } }
 
     var clapSensitivity: Int
         get() = prefs.getInt("clap_sensitivity", 1).coerceIn(0, 2)
         set(value) { prefs.edit { putInt("clap_sensitivity", value.coerceIn(0, 2)) } }
+
+    /** Quantidade de palmas seguidas exigidas (2 ou 3). */
+    var clapRequiredCount: Int
+        get() = prefs.getInt("clap_required_count", 2).coerceIn(2, 3)
+        set(value) { prefs.edit { putInt("clap_required_count", value.coerceIn(2, 3)) } }
 
     var clapFlashlightEnabled: Boolean
         get() = prefs.getBoolean("clap_flashlight_enabled", true)
@@ -123,6 +129,26 @@ class CadePreferences(context: Context) {
     var clapInactivityDelaySec: Int
         get() = prefs.getInt("clap_inactivity_delay_sec", 60).coerceIn(0, 600)
         set(value) { prefs.edit { putInt("clap_inactivity_delay_sec", value.coerceIn(0, 600)) } }
+
+    /** Pausa automaticamente o Modo Palmas enquanto o celular estiver plugado no carregador. */
+    var clapPauseWhileCharging: Boolean
+        get() = prefs.getBoolean("clap_pause_while_charging", true)
+        set(value) { prefs.edit { putBoolean("clap_pause_while_charging", value) } }
+
+    /** Pausa automaticamente o Modo Palmas durante a madrugada (23h as 07h) para zerar drenagem noturna. */
+    var clapNightPauseEnabled: Boolean
+        get() = prefs.getBoolean("clap_night_pause_enabled", true)
+        set(value) { prefs.edit { putBoolean("clap_night_pause_enabled", value) } }
+
+    /** Pausa automaticamente o Modo Palmas quando a bateria atingir este percentual (0 = desativado, padrao = 20%). */
+    var clapLowBatteryPausePercent: Int
+        get() = prefs.getInt("clap_low_battery_pause_pct", 20).coerceIn(0, 50)
+        set(value) { prefs.edit { putInt("clap_low_battery_pause_pct", value.coerceIn(0, 50)) } }
+
+    /** Resumo do ultimo disparo do alarme (ex.: "Palmas • 19:12") para diagnostico facil pelo usuario. */
+    var lastAlarmTriggerSummary: String
+        get() = prefs.getString("last_alarm_trigger_summary", "").orEmpty()
+        set(value) { prefs.edit { putString("last_alarm_trigger_summary", value) } }
 
     // --- Alarme "Nao Mexa" (Carregador / Movimento) ---
 
